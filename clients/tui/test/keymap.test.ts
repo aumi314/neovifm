@@ -166,6 +166,11 @@ test("exposes every Total Commander function key through the shared action dispa
   expect(map.handle(key("f10"))).toEqual({ kind: "function", action: "quit" })
 })
 
+test("maps F1 to the built-in help overlay", () => {
+  const map = new VifmKeymap()
+  expect(map.handle(key("f1"))).toEqual({ kind: "function", action: "help" })
+})
+
 test("maps Vifm register verbs yy/Y and put p/P", () => {
   const map = new VifmKeymap()
   expect(map.handle(key("y"))).toEqual({ kind: "pending" })

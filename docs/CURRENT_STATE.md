@@ -79,7 +79,8 @@ NeoVifm 当前处于 **Workbench Alpha 0 (unreleased)**。
 ## 当前能做什么
 
 - 双 pane 导航、tab、选择、排序、隐藏文件切换（`za`/`zm`/`zo`）、每 tab 目录历史（`Ctrl+O`/`H`/`L`）、`~` 返回主目录和当前目录文件名搜索。
-- `:` 打开有界命令栏，支持 `cd`、`mkdir`、`rename`、`sort`、tab、隐藏文件、`undo`、`refresh` 和 `quit` 内置命令，不执行 shell；`cd` 支持绝对、相对和 `~` 路径，由 core 校验后保留当前 tab 的隐藏文件与排序设置。
+- `F1` 或 `:help`/`:h` 打开内置 Help & Keymap，按分类列出当前真实快捷键与命令；支持 `j`/`k`/方向键、`PageUp`/`PageDown`、`g`/`G` 滚动，`Esc`/`q`/`F1` 关闭，窄终端自动切换单列布局且不依赖 Nerd Font 或 truecolor。
+- `:` 打开有界命令栏，支持 `cd`、`mkdir`、`rename`、`sort`、tab、隐藏文件、`undo`、`refresh`、`help` 和 `quit` 内置命令，不执行 shell；`cd` 支持绝对、相对和 `~` 路径，由 core 校验后保留当前 tab 的隐藏文件与排序设置。
 - `v`/`V` visual-line 扩展与收缩、`Ctrl+A` 全选、normal 模式 `Esc` 清选；退出 visual 保留选择集。
 - `yy`/`p`/`P` 提供有限的客户端 yank、复制与移动；`cw`/`cW` 支持单项改名和选择集逐项改名，`Esc` 中止剩余队列，已成功项可逐次 undo。不是完整 Vifm registers 或模板批量改名。
 - 不改变目标 pane 状态的快速预览。

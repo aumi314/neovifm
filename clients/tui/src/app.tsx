@@ -17,6 +17,7 @@ import type {
 import type { CoreActionTarget, CoreSessionCommand } from "./core-client.js"
 import { VifmKeymap, type FunctionAction } from "./keymap.js"
 import { CommandHistory, completeCommand, parseCommandLine } from "./cmdline.js"
+import { formatHelpLines, scrollHelpLines, sliceHelpLines, type HelpLine, type HelpLineTone, type HelpScrollCommand } from "./help-content.js"
 import { resolvePutSource, yankFromSnapshot, type YankBuffer } from "./yank.js"
 import {
   extensionGroup,
@@ -586,6 +587,33 @@ function Viewer(props: { readonly preview?: PreviewPayload; readonly quick?: boo
   </box>
 }
 
+function helpLineColor(tone: HelpLineTone): string {
+  return tone === "section" ? COLORS.teal : COLORS.text
+}
+
+function HelpOverlay(props: {
+  readonly width: number
+  readonly height: number
+  readonly scroll: number
+  readonly lines: readonly HelpLine[]
+}) {
+  const viewport = createMemo(() => sliceHelpLines(props.lines, props.scroll, props.height))
+  const position = () => {
+    const current = viewport()
+    if (current.totalLines === 0 || current.lines.length === 0) return "0/0"
+    return `${current.scroll + 1}-${current.scroll + current.lines.length}/${current.totalLines}`
+  }
+  const footer = () => props.width >= 72
+    ? `Lines ${position()} | j/k Up/Down PgUp/PgDn scroll | Esc/q/F1 close`
+    : `${position()} | PgUp/PgDn | Esc/q/F1 close`
+  return <box flexGrow={1} width="100%" height="100%" flexDirection="column" border borderStyle="double" borderColor={COLORS.teal} backgroundColor={COLORS.base} paddingX={1} title="HELP & KEYMAP" titleColor={COLORS.teal}>
+    <box flexGrow={1} width="100%" flexDirection="column">
+      <For each={viewport().lines}>{(line) => <text height={1} fg={helpLineColor(line.tone)} wrapMode="none" truncate>{line.text.length === 0 ? " " : line.text}</text>}</For>
+    </box>
+    <text id="help-footer" height={1} fg={COLORS.subtext0} truncate>{footer()}</text>
+  </box>
+}
+
 function ActionDialog(props: {
   readonly state: DialogState
   readonly onSubmit: (value?: string) => void
@@ -1012,6 +1040,8 @@ export function App(props: AppProps) {
   const [viewerOpen, setViewerOpen] = createSignal(false)
   const [quickPreviewOpen, setQuickPreviewOpen] = createSignal(false)
   const [taskCenterOpen, setTaskCenterOpen] = createSignal(false)
+  const [helpOpen, setHelpOpen] = createSignal(false)
+  const [helpScroll, setHelpScroll] = createSignal(0)
   const [exitPrompt, setExitPrompt] = createSignal(false)
   const [exitAfterTasks, setExitAfterTasks] = createSignal(false)
   const [notice, setNotice] = createSignal<string | undefined>()
@@ -1027,6 +1057,16 @@ export function App(props: AppProps) {
   let yankBuffer: YankBuffer | undefined
 
   const activeSnapshot = () => props.workspace?.active_pane === "right" ? props.workspace.right : props.workspace?.left
+  const helpLines = createMemo(() => formatHelpLines({ width: Math.max(8, dimensions().width - 6) }))
+  const helpPageHeight = () => Math.max(1, dimensions().height - 8)
+  const scrollHelp = (command: HelpScrollCommand) => {
+    setHelpScroll((current) => scrollHelpLines(helpLines(), current, helpPageHeight(), command))
+  }
+  const openHelp = () => {
+    setHelpScroll(0)
+    setHelpOpen(true)
+  }
+  const closeHelp = () => setHelpOpen(false)
   const currentEntry = () => {
     const snapshot = activeSnapshot()
     return snapshot === undefined || snapshot.cursor < 0 ? undefined : snapshot.entries[snapshot.cursor]
@@ -1247,6 +1287,12 @@ export function App(props: AppProps) {
   }
   const dispatchFunction = (action: FunctionAction) => {
     if (dialog() !== undefined) return
+    if (action === "help") {
+      if (helpOpen()) closeHelp()
+      else openHelp()
+      setNotice(undefined)
+      return
+    }
     if (action === "quit") {
       quit()
       return
@@ -1623,6 +1669,8 @@ export function App(props: AppProps) {
       sendCommand({ action: "toggle-hidden", mode: command.mode })
     } else if (command.kind === "undo") {
       sendCommand({ action: "undo" })
+    } else if (command.kind === "help") {
+      openHelp()
     } else if (command.kind === "quit") {
       quit()
     } else if (command.kind === "refresh") {
@@ -1710,6 +1758,23 @@ export function App(props: AppProps) {
 
   useKeyboard((key) => {
     const escape = key.name.toLowerCase() === "escape" || key.sequence === "\u001b"
+    if (helpOpen()) {
+      key.preventDefault()
+      key.stopPropagation()
+      const keyName = key.name.toLowerCase()
+      if (escape || keyName === "f1" || (keyName === "q" && !key.ctrl && !key.meta && !key.shift)) {
+        closeHelp()
+        return
+      }
+      if (keyName === "j" || keyName === "down" || key.sequence === "\u001b[B") scrollHelp("line-down")
+      else if (keyName === "k" || keyName === "up" || key.sequence === "\u001b[A") scrollHelp("line-up")
+      else if (keyName === "pagedown" || key.sequence === "\u001b[6~") scrollHelp("page-down")
+      else if (keyName === "pageup" || key.sequence === "\u001b[5~") scrollHelp("page-up")
+      else if (keyName === "g" || key.sequence === "g" || key.sequence === "G") {
+        scrollHelp(key.shift || key.sequence === "G" ? "bottom" : "top")
+      }
+      return
+    }
     const openDialog = dialog()
     if (openDialog !== undefined) {
       if (openDialog.kind === "cmdline") {
@@ -1895,6 +1960,7 @@ export function App(props: AppProps) {
   const quickPreviewPane = () => quickPreviewOpen() && props.workspace !== undefined ? props.workspace.active_pane : undefined
   return <box width="100%" height="100%" flexDirection="column" backgroundColor={COLORS.crust} padding={1}>
     <Show when={exitPrompt()} fallback={<Show when={dialog()} fallback={
+      <Show when={helpOpen()} fallback={
       <Show when={taskCenterOpen()} fallback={props.error !== undefined
         ? <ErrorPanel message={props.error} />
         : viewerOpen()
@@ -1923,6 +1989,9 @@ export function App(props: AppProps) {
               ? <LoadingPanel />
               : <ErrorPanel message="Core returned no workspace" />}>
         <TaskCenter actionTasks={props.actionTasks} resourceTasks={props.resourceTasks} onClose={() => setTaskCenterOpen(false)} onCommand={sendCommand} />
+      </Show>
+      }>
+        <HelpOverlay width={Math.max(8, dimensions().width - 6)} height={helpPageHeight()} scroll={helpScroll()} lines={helpLines()} />
       </Show>
       }>
         {(state: () => DialogState) => <ActionDialog state={state()} onSubmit={submitDialog} onInput={updateCmdline} onCancel={closeDialog} />}
