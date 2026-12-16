@@ -75,6 +75,7 @@ static int parse_open_command(JSON_Object *payload,
 		nv_session_command_t *command);
 static int open_intent_from_string(const char intent[], nv_open_intent_t *result);
 static char *open_hex_decode(const char hex[]);
+static int json_contains_nul_escape(const char line[]);
 static int discard_command_tail(void);
 static int set_error(nv_snapshot_error_t *error, const char code[],
 		const char message[]);
@@ -496,6 +497,10 @@ static int
 parse_command(const char line[], unsigned int previous_sequence,
 		unsigned int *sequence, nv_session_command_t *command)
 {
+	if(json_contains_nul_escape(line))
+	{
+		return -1;
+	}
 	JSON_Value *const value = json_parse_string(line);
 	if(value == NULL || json_value_get_type(value) != JSONObject)
 	{
@@ -656,6 +661,25 @@ parse_command(const char line[], unsigned int previous_sequence,
 			json_value_free(value);
 			return -1;
 		}
+	}
+	else if(strcmp(action, "change-dir") == 0)
+	{
+		const char *const path = json_object_get_string(payload, "path");
+		if(path == NULL || strlen(path) > NV_SESSION_MAX_PATH_BYTES ||
+				parse_optional_pane(payload, command) != 0)
+		{
+			json_value_free(value);
+			return -1;
+		}
+		command->kind = NV_SESSION_CHANGE_DIR;
+		command->change_dir_path = strdup(path);
+		if(command->change_dir_path == NULL)
+		{
+			nv_session_command_free(command);
+			json_value_free(value);
+			return -1;
+		}
+		command->owns_change_dir_path = 1;
 	}
 	else if(strcmp(action, "toggle-selection") == 0) command->kind = NV_SESSION_TOGGLE_SELECTION;
 	else if(strcmp(action, "refresh") == 0) command->kind = NV_SESSION_REFRESH;
@@ -854,6 +878,38 @@ discard_command_tail(void)
 	int character;
 	do { character = fgetc(stdin); } while(character != '\n' && character != EOF);
 	return character == EOF ? -1 : 0;
+}
+
+static int
+json_contains_nul_escape(const char line[])
+{
+	int in_string = 0;
+	for(size_t i = 0U; line[i] != '\0'; ++i)
+	{
+		if(!in_string)
+		{
+			if(line[i] == '"') in_string = 1;
+			continue;
+		}
+		if(line[i] == '"')
+		{
+			in_string = 0;
+			continue;
+		}
+		if(line[i] != '\\') continue;
+		if(line[i + 1U] == '\0') return 0;
+		if(line[i + 1U] == '\\')
+		{
+			++i;
+			continue;
+		}
+		if(strncmp(line + i + 1U, "u0000", 5U) == 0)
+		{
+			return 1;
+		}
+		++i;
+	}
+	return 0;
 }
 
 static int

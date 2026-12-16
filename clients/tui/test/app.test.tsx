@@ -1659,3 +1659,190 @@ test("shows a hidden-file indicator only when hidden entries are filtered", asyn
   await setup.renderOnce()
   expect(setup.captureCharFrame()).not.toContain("(hidden)")
 })
+
+test("opens the : command line in wide and compact terminals and cancels cleanly", async () => {
+  const sent: unknown[] = []
+  setup = await testRender(() => <App workspace={workspace} onCommand={(command) => { sent.push(command) }} />, { width: 100, height: 20 })
+  await setup.renderOnce()
+  setup.mockInput.pressKey(":")
+  await setup.renderOnce()
+  let frame = setup.captureCharFrame()
+  expect(frame).toContain(": COMMAND")
+  expect(frame).toContain("Command")
+  expect(frame).toContain("cd /path")
+  await setup.mockInput.typeText("bogus")
+  setup.mockInput.pressEscape()
+  await Bun.sleep(30)
+  await setup.renderOnce()
+  expect(setup.captureCharFrame()).not.toContain(": COMMAND")
+  expect(sent).toEqual([])
+
+  setup.renderer.destroy()
+  setup = await testRender(() => <App workspace={workspace} onCommand={(command) => { sent.push(command) }} />, { width: 60, height: 20 })
+  await setup.renderOnce()
+  setup.mockInput.pressKey(":")
+  await setup.renderOnce()
+  frame = setup.captureCharFrame()
+  expect(frame).toContain(": COMMAND")
+  expect(frame).toContain("Command")
+  setup.mockInput.pressEscape()
+  await Bun.sleep(30)
+  await setup.renderOnce()
+  expect(setup.captureCharFrame()).not.toContain(": COMMAND")
+})
+
+test("executes :cd paths and maps empty :cd to go-home", async () => {
+  const sent: unknown[] = []
+  setup = await testRender(() => <App workspace={workspace} onCommand={(command) => { sent.push(command) }} />, { width: 100, height: 20 })
+  await setup.renderOnce()
+  const run = async (line: string) => {
+    setup!.mockInput.pressKey(":")
+    await setup!.renderOnce()
+    if (line.length !== 0) await setup!.mockInput.typeText(line)
+    setup!.mockInput.pressEnter()
+    await setup!.renderOnce()
+  }
+
+  await run("cd /tmp/target")
+  expect(sent.at(-1)).toEqual({ action: "change-dir", path: "/tmp/target" })
+  await run("cd ~/child")
+  expect(sent.at(-1)).toEqual({ action: "change-dir", path: "~/child" })
+  await run("cd")
+  expect(sent.at(-1)).toEqual({ action: "go-home" })
+})
+
+test("routes :mkdir and :rename through existing core action identities", async () => {
+  const sent: unknown[] = []
+  setup = await testRender(() => <App
+    workspace={workspace}
+    capabilities={[...capabilities, "file-rename-v1"]}
+    onCommand={(command) => { sent.push(command) }}
+  />, { width: 100, height: 20 })
+  await setup.renderOnce()
+  const run = async (line: string) => {
+    setup!.mockInput.pressKey(":")
+    await setup!.renderOnce()
+    await setup!.mockInput.typeText(line)
+    setup!.mockInput.pressEnter()
+    await setup!.renderOnce()
+  }
+
+  await run("mkdir notes")
+  expect(sent.at(-1)).toEqual({
+    action: "mkdir",
+    pane: "left",
+    cwd_bytes_hex: snapshot.cwd_bytes_hex,
+    snapshot_revision: snapshot.snapshot_revision,
+    cwd_device: snapshot.cwd_device,
+    cwd_inode: snapshot.cwd_inode,
+    cwd_ctime_unix_ns: snapshot.cwd_ctime_unix_ns,
+    name: "notes",
+  })
+
+  await run("rename renamed.txt")
+  expect(sent.at(-1)).toEqual({
+    action: "rename",
+    pane: "left",
+    cwd_bytes_hex: snapshot.cwd_bytes_hex,
+    snapshot_revision: snapshot.snapshot_revision,
+    cwd_device: snapshot.cwd_device,
+    cwd_inode: snapshot.cwd_inode,
+    cwd_ctime_unix_ns: snapshot.cwd_ctime_unix_ns,
+    targets: [{
+      path_bytes_hex: snapshot.entries[0]!.path_bytes_hex,
+      device: snapshot.entries[0]!.device,
+      inode: snapshot.entries[0]!.inode,
+      ctime_unix_ns: snapshot.entries[0]!.ctime_unix_ns,
+      kind: "file",
+    }],
+    name: "renamed.txt",
+  })
+})
+
+test("routes safe command-line built-ins to core commands", async () => {
+  const sent: unknown[] = []
+  setup = await testRender(() => <App workspace={workspace} capabilities={capabilities} onCommand={(command) => { sent.push(command) }} />, { width: 100, height: 20 })
+  await setup.renderOnce()
+  const run = async (line: string) => {
+    setup!.mockInput.pressKey(":")
+    await setup!.renderOnce()
+    await setup!.mockInput.typeText(line)
+    setup!.mockInput.pressEnter()
+    await setup!.renderOnce()
+    return sent.at(-1)
+  }
+
+  expect(await run("sort size")).toEqual({ action: "sort-by", pane: "left", key: "size" })
+  expect(await run("sort ext")).toEqual({ action: "sort-by", pane: "left", key: "extension" })
+  expect(await run("sort")).toEqual({ action: "sort-cycle", delta: 1 })
+  expect(await run("tabnew")).toEqual({ action: "new-tab", pane: "left" })
+  expect(await run("tabclose")).toEqual({ action: "close-tab", pane: "left", tab_id: "1" })
+  expect(await run("tabnext")).toEqual({ action: "tab-cycle", delta: 1 })
+  expect(await run("tabprev")).toEqual({ action: "tab-cycle", delta: -1 })
+  expect(await run("hidden")).toEqual({ action: "toggle-hidden", mode: "show" })
+  expect(await run("nohidden")).toEqual({ action: "toggle-hidden", mode: "hide" })
+  expect(await run("togglehidden")).toEqual({ action: "toggle-hidden", mode: "toggle" })
+  expect(await run("undo")).toEqual({ action: "undo" })
+  expect(await run("refresh")).toEqual({ action: "refresh" })
+})
+
+test("shows command-line parse errors in the status line and closes the prompt", async () => {
+  const sent: unknown[] = []
+  setup = await testRender(() => <App workspace={workspace} onCommand={(command) => { sent.push(command) }} />, { width: 100, height: 20 })
+  await setup.renderOnce()
+  setup.mockInput.pressKey(":")
+  await setup.renderOnce()
+  await setup.mockInput.typeText("frobnicate")
+  setup.mockInput.pressEnter()
+  await setup.renderOnce()
+  expect(sent).toEqual([])
+  const frame = setup.captureCharFrame()
+  expect(frame).toContain("Unknown command: frobnicate")
+  expect(frame).not.toContain(": COMMAND")
+})
+
+test("completes command names with Tab and navigates history with Up and Down", async () => {
+  const sent: unknown[] = []
+  setup = await testRender(() => <App workspace={workspace} capabilities={capabilities} onCommand={(command) => { sent.push(command) }} />, { width: 100, height: 20 })
+  await setup.renderOnce()
+  setup.mockInput.pressKey(":")
+  await setup.renderOnce()
+  await setup.mockInput.typeText("tab")
+  setup.mockInput.pressTab()
+  await setup.renderOnce()
+  expect(setup.captureCharFrame()).toContain("tabclose")
+  setup.mockInput.pressTab()
+  await setup.renderOnce()
+  expect(setup.captureCharFrame()).toContain("tabnew")
+  setup.mockInput.pressTab()
+  await setup.renderOnce()
+  expect(setup.captureCharFrame()).toContain("tabnext")
+  setup.mockInput.pressTab()
+  await setup.renderOnce()
+  expect(setup.captureCharFrame()).toContain("tabprev")
+  setup.mockInput.pressEnter()
+  await setup.renderOnce()
+  expect(sent.at(-1)).toEqual({ action: "tab-cycle", delta: -1 })
+
+  setup.mockInput.pressKey(":")
+  await setup.renderOnce()
+  setup.mockInput.pressArrow("up")
+  await setup.renderOnce()
+  expect(setup.captureCharFrame()).toContain("tabprev")
+  setup.mockInput.pressArrow("down")
+  await setup.renderOnce()
+  expect(setup.captureCharFrame()).not.toContain("tabprev")
+  setup.mockInput.pressEscape()
+})
+
+test("maps :q and :quit to the guarded quit path", async () => {
+  let cancelled = 0
+  setup = await testRender(() => <App workspace={workspace} onCancel={() => { cancelled += 1 }} />, { width: 100, height: 20 })
+  await setup.renderOnce()
+  setup.mockInput.pressKey(":")
+  await setup.renderOnce()
+  await setup.mockInput.typeText("q")
+  setup.mockInput.pressEnter()
+  await setup.renderOnce()
+  expect(cancelled).toBe(1)
+})

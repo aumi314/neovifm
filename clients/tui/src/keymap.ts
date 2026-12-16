@@ -14,6 +14,7 @@ export type KeymapResult =
   | Readonly<{ kind: "command"; command: CoreSessionCommand }>
   | Readonly<{ kind: "tab-index"; index: number }>
   | Readonly<{ kind: "search"; direction: -1 | 1 }>
+  | Readonly<{ kind: "cmdline" }>
   | Readonly<{ kind: "cancel" }>
   | Readonly<{ kind: "function"; action: FunctionAction }>
   | Readonly<{ kind: "visual-enter" }>
@@ -50,6 +51,11 @@ export class VifmKeymap {
   handle(key: KeyLike): KeymapResult {
     const name = normalizedName(key)
     if (this.#visual) return this.#handleVisual(key, name)
+    if (!key.ctrl && !key.meta && (name === ":" || key.sequence === ":")) {
+      this.#prefix = undefined
+      this.#count = undefined
+      return { kind: "cmdline" }
+    }
     const prefix = this.#prefix
     this.#prefix = undefined
 
