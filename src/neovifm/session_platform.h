@@ -13,6 +13,7 @@
 #include <stdio.h> /* FILE */
 
 char * nv_session_state_path(void);
+char * nv_session_home_directory(void);
 int nv_session_ensure_parent_directory(const char path[]);
 int nv_session_directory_exists(const char path[]);
 

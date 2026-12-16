@@ -226,6 +226,21 @@ pane_from_string(const char pane[], nv_session_pane_t *result)
 }
 
 static int
+parse_optional_pane(JSON_Object *payload, nv_session_command_t *command)
+{
+	JSON_Value *const pane_value = json_object_get_value(payload, "pane");
+	if(pane_value == NULL) return 0;
+	if(json_value_get_type(pane_value) != JSONString ||
+			pane_from_string(json_value_get_string(pane_value),
+				&command->pane) != 0)
+	{
+		return -1;
+	}
+	command->has_pane = 1;
+	return 0;
+}
+
+static int
 sort_key_from_string(const char key[], nv_pane_sort_key_t *result)
 {
 	if(key == NULL || result == NULL) return -1;
@@ -592,6 +607,56 @@ parse_command(const char line[], unsigned int previous_sequence,
 		}
 	}
 	else if(strcmp(action, "parent") == 0) command->kind = NV_SESSION_PARENT;
+	else if(strcmp(action, "toggle-hidden") == 0)
+	{
+		command->kind = NV_SESSION_TOGGLE_HIDDEN;
+		JSON_Value *const mode_value = json_object_get_value(payload, "mode");
+		if(mode_value != NULL)
+		{
+			if(json_value_get_type(mode_value) != JSONString)
+			{
+				json_value_free(value);
+				return -1;
+			}
+			const char *const mode = json_value_get_string(mode_value);
+			if(strcmp(mode, "toggle") == 0)
+				command->hidden_mode = NV_SESSION_HIDDEN_TOGGLE;
+			else if(strcmp(mode, "show") == 0)
+				command->hidden_mode = NV_SESSION_HIDDEN_SHOW;
+			else if(strcmp(mode, "hide") == 0)
+				command->hidden_mode = NV_SESSION_HIDDEN_HIDE;
+			else
+			{
+				json_value_free(value);
+				return -1;
+			}
+		}
+		if(parse_optional_pane(payload, command) != 0)
+		{
+			json_value_free(value);
+			return -1;
+		}
+	}
+	else if(strcmp(action, "history-back") == 0 ||
+			strcmp(action, "history-forward") == 0)
+	{
+		command->kind = strcmp(action, "history-back") == 0
+			? NV_SESSION_HISTORY_BACK : NV_SESSION_HISTORY_FORWARD;
+		if(parse_optional_pane(payload, command) != 0)
+		{
+			json_value_free(value);
+			return -1;
+		}
+	}
+	else if(strcmp(action, "go-home") == 0)
+	{
+		command->kind = NV_SESSION_GO_HOME;
+		if(parse_optional_pane(payload, command) != 0)
+		{
+			json_value_free(value);
+			return -1;
+		}
+	}
 	else if(strcmp(action, "toggle-selection") == 0) command->kind = NV_SESSION_TOGGLE_SELECTION;
 	else if(strcmp(action, "refresh") == 0) command->kind = NV_SESSION_REFRESH;
 	else if(strcmp(action, "undo") == 0) command->kind = NV_SESSION_UNDO;

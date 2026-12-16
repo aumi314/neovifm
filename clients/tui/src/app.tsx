@@ -841,6 +841,8 @@ function StatusBar(props: {
 }) {
   const active = () => props.workspace?.active_pane ?? "left"
   const snapshot = () => active() === "left" ? props.workspace?.left : props.workspace?.right
+  const hiddenFiltered = () => snapshot()?.show_hidden === false && (snapshot()?.filtered_count ?? 0) > 0
+  const itemsLabel = () => `${snapshot()?.entry_count ?? 0} items${hiddenFiltered() ? " (hidden)" : ""}`
   const displayedPath = () => formatStatusPath(snapshot()?.cwd_display ?? "connecting", props.homeDirectory, props.pathMode)
   const pathMouseDown = (event: { button: number; preventDefault(): void; stopPropagation(): void }) => {
     if (event.button !== MouseButton.LEFT && event.button !== MouseButton.RIGHT) return
@@ -872,7 +874,7 @@ function StatusBar(props: {
     return <box width="100%" height={1} flexDirection="row" backgroundColor={COLORS.surface0}>
       <text bg={COLORS.mauve} fg={COLORS.crust}>{modeLabel()}</text>
       <text id="status-path" flexGrow={1} bg={COLORS.surface0} fg={COLORS.text} truncate onMouseDown={pathMouseDown}> {displayedPath()} </text>
-      <text bg={COLORS.green} fg={COLORS.crust}> {snapshot()?.entry_count ?? 0} items </text>
+      <text bg={COLORS.green} fg={COLORS.crust}> {itemsLabel()} </text>
       <text id="tasks-entry" bg={queuedActions() + queuedResources() !== 0 ? COLORS.yellow : COLORS.surface1} fg={COLORS.crust} onMouseDown={taskMouseDown}> Tasks {queuedActions() + queuedResources()}/{taskCount()} </text>
       <Show when={showDetail()}>
         <text bg={COLORS.surface1} fg={COLORS.text}> {detail()} </text>
@@ -885,7 +887,7 @@ function StatusBar(props: {
     <text fg={COLORS.mauve} bg={COLORS.surface0}></text>
     <text id="status-path" flexGrow={1} bg={COLORS.surface0} fg={COLORS.text} truncate onMouseDown={pathMouseDown}> {displayedPath()} </text>
     <text fg={COLORS.surface0} bg={COLORS.green}></text>
-    <text bg={COLORS.green} fg={COLORS.crust}> {snapshot()?.entry_count ?? 0} items </text>
+    <text bg={COLORS.green} fg={COLORS.crust}> {itemsLabel()} </text>
     <text id="tasks-entry" fg={COLORS.crust} bg={queuedActions() !== 0 ? COLORS.yellow : COLORS.surface1} onMouseDown={taskMouseDown}> Tasks {queuedActions()}/{taskCount()} </text>
     <Show when={showDetail()}>
       <text fg={COLORS.green} bg={COLORS.surface1}></text>

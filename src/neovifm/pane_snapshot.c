@@ -887,6 +887,7 @@ nv_pane_snapshot_build(const char path[], nv_pane_snapshot_t *snapshot,
 
 	next_snapshot.generated_at_unix_ms = current_time_ms();
 	next_snapshot.cursor = -1;
+	next_snapshot.show_hidden = 1;
 	nv_pane_snapshot_sort(&next_snapshot, NV_SORT_NAME, 0);
 	next_snapshot.cursor = (next_snapshot.entry_count == 0U) ? -1 : 0;
 

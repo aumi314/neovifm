@@ -90,6 +90,7 @@ export interface SnapshotPayload {
   readonly sort_key: PaneSortKey
   readonly sort_descending: boolean
   readonly filter_active: boolean
+  readonly show_hidden?: boolean
   readonly entries: readonly SnapshotEntry[]
 }
 
@@ -546,6 +547,7 @@ function parseSnapshotPayload(value: unknown, path = "payload"): SnapshotPayload
   const sortKey = payload.sort_key === undefined ? "name" : parsePaneSortKey(payload.sort_key, `${path}.sort_key`)
   const sortDescending = payload.sort_descending === undefined ? false : booleanValue(payload.sort_descending, `${path}.sort_descending`)
   const filterActive = payload.filter_active === undefined ? false : booleanValue(payload.filter_active, `${path}.filter_active`)
+  const showHidden = payload.show_hidden === undefined ? undefined : booleanValue(payload.show_hidden, `${path}.show_hidden`)
 
   return frozen({
     cwd_display: displayString(payload.cwd_display, `${path}.cwd_display`),
@@ -575,6 +577,7 @@ function parseSnapshotPayload(value: unknown, path = "payload"): SnapshotPayload
     sort_key: sortKey,
     sort_descending: sortDescending,
     filter_active: filterActive,
+    ...(showHidden === undefined ? {} : { show_hidden: showHidden }),
     entries,
   })
 }

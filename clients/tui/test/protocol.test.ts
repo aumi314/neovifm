@@ -58,6 +58,38 @@ describe("JSONL protocol", () => {
     })).toThrow("selection_count")
   })
 
+  test("accepts optional additive show_hidden pane metadata", () => {
+    const pane = {
+      cwd_display: "/tmp", cwd_bytes_hex: "2f746d70", generated_at_unix_ms: "0",
+      cursor: -1, entry_count: 0, entries: [],
+    }
+    const legacy = parseProtocolRecord({
+      protocol: "neovifm-core", version: 0, type: "snapshot", sequence: 1, payload: pane,
+    })
+    if (legacy.type !== "snapshot") throw new Error("expected snapshot")
+    expect(legacy.payload.show_hidden).toBeUndefined()
+
+    const hidden = parseProtocolRecord({
+      protocol: "neovifm-core", version: 3, type: "workspace-snapshot", sequence: 1,
+      payload: {
+        command_sequence: 0, trigger: "initial", active_pane: "left",
+        left: { ...pane, show_hidden: false },
+        right: { ...pane, show_hidden: true },
+      },
+    })
+    if (hidden.type !== "workspace-snapshot") throw new Error("expected workspace")
+    expect(hidden.payload.left.show_hidden).toBe(false)
+    expect(hidden.payload.right.show_hidden).toBe(true)
+
+    expect(() => parseProtocolRecord({
+      protocol: "neovifm-core", version: 3, type: "workspace-snapshot", sequence: 1,
+      payload: {
+        command_sequence: 0, trigger: "initial", active_pane: "left",
+        left: { ...pane, show_hidden: "false" }, right: pane,
+      },
+    })).toThrow("payload.left.show_hidden")
+  })
+
   test("accepts additive owner and group display fields", () => {
     const record = parseProtocolRecord({
       protocol: "neovifm-core", version: 0, type: "snapshot", sequence: 1,

@@ -22,7 +22,7 @@ export type KeymapResult =
   | Readonly<{ kind: "pending" }>
   | Readonly<{ kind: "unhandled" }>
 
-type Prefix = "g" | "q" | "ctrl-w" | "shift-z" | "d" | "y" | "c"
+type Prefix = "g" | "q" | "z" | "ctrl-w" | "shift-z" | "d" | "y" | "c"
 
 const command = (value: CoreSessionCommand): KeymapResult => ({ kind: "command", command: value })
 
@@ -78,6 +78,15 @@ export class VifmKeymap {
       return { kind: "unhandled" }
     }
 
+    if (prefix === "z") {
+      this.#count = undefined
+      if (key.ctrl || key.meta || key.shift) return { kind: "unhandled" }
+      if (name === "a") return command({ action: "toggle-hidden", mode: "toggle" })
+      if (name === "m") return command({ action: "toggle-hidden", mode: "hide" })
+      if (name === "o") return command({ action: "toggle-hidden", mode: "show" })
+      return { kind: "unhandled" }
+    }
+
     if (prefix === "d") {
       this.#count = undefined
       // Vifm maps dd to remove; DD stays reserved for a future permanent delete.
@@ -118,6 +127,7 @@ export class VifmKeymap {
       return { kind: "pending" }
     }
     if (key.ctrl && name === "l") return command({ action: "refresh" })
+    if (key.ctrl && name === "o") return command({ action: "history-back" })
     if (key.ctrl && name === "n") return command({ action: "move", delta: 1 })
     if (key.ctrl && name === "p") return command({ action: "move", delta: -1 })
     if (key.ctrl && name === "a") return command({ action: "select-all" })
@@ -146,6 +156,15 @@ export class VifmKeymap {
     if (name === "z" && key.shift) {
       this.#prefix = "shift-z"
       return { kind: "pending" }
+    }
+    if ((name === "~" || key.sequence === "~") && !key.ctrl && !key.meta) {
+      return command({ action: "go-home" })
+    }
+    if (name === "h" && key.shift && !key.ctrl && !key.meta) {
+      return command({ action: "history-back" })
+    }
+    if (name === "l" && key.shift && !key.ctrl && !key.meta) {
+      return command({ action: "history-forward" })
     }
     if (name === "g" && key.shift) return command({ action: "move-to", target: "last" })
     if (name === "home") return command({ action: "move-to", target: "first" })
@@ -180,6 +199,10 @@ export class VifmKeymap {
     }
     if (name === "c") {
       this.#prefix = "c"
+      return { kind: "pending" }
+    }
+    if (name === "z") {
+      this.#prefix = "z"
       return { kind: "pending" }
     }
     if (name === "h" || name === "backspace") return command({ action: "parent" })

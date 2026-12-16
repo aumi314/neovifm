@@ -176,6 +176,7 @@ snapshot_model_is_valid(const nv_pane_snapshot_t *snapshot)
 			sort_key_name(snapshot->sort_key) == NULL ||
 			(snapshot->sort_descending != 0 && snapshot->sort_descending != 1) ||
 			(snapshot->filter_active != 0 && snapshot->filter_active != 1) ||
+			(snapshot->show_hidden != 0 && snapshot->show_hidden != 1) ||
 			(snapshot->entry_count == 0U && snapshot->cursor != -1) ||
 			(snapshot->entry_count != 0U &&
 				(snapshot->cursor < 0 || (size_t)snapshot->cursor >= snapshot->entry_count)) ||
@@ -822,6 +823,8 @@ snapshot_payload(const nv_pane_snapshot_t *snapshot)
 				snapshot->sort_descending) != JSONSuccess ||
 			json_object_set_boolean(payload, "filter_active",
 				snapshot->filter_active) != JSONSuccess ||
+			json_object_set_boolean(payload, "show_hidden",
+				snapshot->show_hidden) != JSONSuccess ||
 			json_object_set_value(payload, "entries", entries_value) != JSONSuccess)
 	{
 		if(json_value_get_parent(entries_value) == NULL)
