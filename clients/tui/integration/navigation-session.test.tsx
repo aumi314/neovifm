@@ -82,7 +82,7 @@ test("real keyboard navigation toggles hidden files, walks history, and returns 
       workspace={workspace()}
       capabilities={capabilities()}
       onCommand={(command) => session.send(command)}
-    />, { width: 100, height: 20 })
+    />, { width: 140, height: 20 })
     await setup.renderOnce()
 
     setup.mockInput.pressKey("z")
