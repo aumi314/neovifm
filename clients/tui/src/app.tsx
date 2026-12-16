@@ -849,7 +849,14 @@ function StatusBar(props: {
   const active = () => props.workspace?.active_pane ?? "left"
   const snapshot = () => active() === "left" ? props.workspace?.left : props.workspace?.right
   const hiddenFiltered = () => snapshot()?.show_hidden === false && (snapshot()?.filtered_count ?? 0) > 0
-  const itemsLabel = () => `${snapshot()?.entry_count ?? 0} items${hiddenFiltered() ? " (hidden)" : ""}`
+  const patternFiltered = () => (snapshot()?.filter_pattern?.length ?? 0) > 0
+  const filterTags = () => {
+    const tags: string[] = []
+    if (patternFiltered()) tags.push(snapshot()?.filter_invert === true ? "filter!" : "filter")
+    if (hiddenFiltered()) tags.push("hidden")
+    return tags.length === 0 ? "" : ` (${tags.join(", ")})`
+  }
+  const itemsLabel = () => `${snapshot()?.entry_count ?? 0} items${filterTags()}`
   const displayedPath = () => formatStatusPath(snapshot()?.cwd_display ?? "connecting", props.homeDirectory, props.pathMode)
   const pathMouseDown = (event: { button: number; preventDefault(): void; stopPropagation(): void }) => {
     if (event.button !== MouseButton.LEFT && event.button !== MouseButton.RIGHT) return
@@ -1558,11 +1565,11 @@ export function App(props: AppProps) {
     return undefined
   }
   const closeDialog = () => setDialog(undefined)
-  const openCmdline = () => {
+  const openCmdline = (value = "") => {
     cmdlineCompletion = undefined
-    expectedCmdlineInput = undefined
-    cmdlineHistory.reset("")
-    setDialog({ kind: "cmdline", value: "" })
+    expectedCmdlineInput = value.length === 0 ? undefined : value
+    cmdlineHistory.reset(value)
+    setDialog({ kind: "cmdline", value })
   }
   const setCmdlineValue = (value: string) => {
     expectedCmdlineInput = value
@@ -1621,6 +1628,17 @@ export function App(props: AppProps) {
       sendCommand({ action: "tab-cycle", delta: command.delta })
     } else if (command.kind === "toggle-hidden") {
       sendCommand({ action: "toggle-hidden", mode: command.mode })
+    } else if (command.kind === "set-filter") {
+      sendCommand({ action: "set-filter", pattern: command.pattern, invert: command.invert })
+    } else if (command.kind === "set-mark") {
+      sendCommand({ action: "set-mark", mark: command.mark })
+    } else if (command.kind === "delete-marks") {
+      for (const mark of command.marks) sendCommand({ action: "delete-mark", mark })
+    } else if (command.kind === "show-marks") {
+      const marks = props.workspace?.marks ?? []
+      setNotice(marks.length === 0
+        ? "No marks"
+        : `Marks: ${marks.map((entry) => `${entry.mark} ${entry.path_display}`).join(" · ")}`)
     } else if (command.kind === "undo") {
       sendCommand({ action: "undo" })
     } else if (command.kind === "quit") {
@@ -1861,7 +1879,7 @@ export function App(props: AppProps) {
       return
     }
     if (result.kind === "cmdline") {
-      openCmdline()
+      openCmdline(result.value)
       return
     }
     if (result.kind === "tab-index") {

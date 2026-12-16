@@ -177,6 +177,12 @@ snapshot_model_is_valid(const nv_pane_snapshot_t *snapshot)
 			(snapshot->sort_descending != 0 && snapshot->sort_descending != 1) ||
 			(snapshot->filter_active != 0 && snapshot->filter_active != 1) ||
 			(snapshot->show_hidden != 0 && snapshot->show_hidden != 1) ||
+			(snapshot->filter_invert != 0 && snapshot->filter_invert != 1) ||
+			(snapshot->filter_pattern != NULL &&
+				(snapshot->filter_pattern[0] == '\0' ||
+				 !string_fits(snapshot->filter_pattern,
+					NV_SESSION_MAX_FILTER_BYTES))) ||
+			(snapshot->filter_pattern == NULL && snapshot->filter_invert != 0) ||
 			(snapshot->entry_count == 0U && snapshot->cursor != -1) ||
 			(snapshot->entry_count != 0U &&
 				(snapshot->cursor < 0 || (size_t)snapshot->cursor >= snapshot->entry_count)) ||
@@ -825,6 +831,11 @@ snapshot_payload(const nv_pane_snapshot_t *snapshot)
 				snapshot->filter_active) != JSONSuccess ||
 			json_object_set_boolean(payload, "show_hidden",
 				snapshot->show_hidden) != JSONSuccess ||
+			(snapshot->filter_pattern != NULL &&
+			 json_object_set_string(payload, "filter_pattern",
+				snapshot->filter_pattern) != JSONSuccess) ||
+			json_object_set_boolean(payload, "filter_invert",
+				snapshot->filter_invert != 0) != JSONSuccess ||
 			json_object_set_value(payload, "entries", entries_value) != JSONSuccess)
 	{
 		if(json_value_get_parent(entries_value) == NULL)
@@ -1065,13 +1076,68 @@ set_session_tabs(JSON_Object *payload, const char field[],
 	return JSONSuccess;
 }
 
+static int
+session_marks_are_valid(const nv_workspace_session_t *session)
+{
+	for(char mark = 'a'; mark <= 'z'; ++mark)
+	{
+		const char *const path = nv_workspace_session_mark_path(session, mark);
+		if(path == NULL) continue;
+		if(path[0] == '\0' ||
+				!string_fits(path, NV_SESSION_MAX_PATH_BYTES))
+		{
+			return 0;
+		}
+	}
+	return 1;
+}
+
+static int
+set_session_marks(JSON_Object *payload, const nv_workspace_session_t *session)
+{
+	JSON_Value *const array_value = json_value_init_array();
+	if(array_value == NULL) return JSONFailure;
+	JSON_Array *const array = json_value_get_array(array_value);
+	for(char mark = 'a'; mark <= 'z'; ++mark)
+	{
+		const char *const path = nv_workspace_session_mark_path(session, mark);
+		if(path == NULL) continue;
+		JSON_Value *const mark_value = json_value_init_object();
+		if(mark_value == NULL)
+		{
+			json_value_free(array_value);
+			return JSONFailure;
+		}
+		JSON_Object *const mark_object = json_value_get_object(mark_value);
+		const char mark_name[2] = { mark, '\0' };
+		if(json_object_set_string(mark_object, "mark", mark_name) != JSONSuccess ||
+				json_object_set_string(mark_object, "path_display", path) !=
+					JSONSuccess ||
+				json_array_append_value(array, mark_value) != JSONSuccess)
+		{
+			if(json_value_get_parent(mark_value) == NULL)
+				json_value_free(mark_value);
+			json_value_free(array_value);
+			return JSONFailure;
+		}
+	}
+	if(json_object_set_value(payload, "marks", array_value) != JSONSuccess)
+	{
+		if(json_value_get_parent(array_value) == NULL)
+			json_value_free(array_value);
+		return JSONFailure;
+	}
+	return JSONSuccess;
+}
+
 nv_protocol_json_result_t
 nv_protocol_preview_workspace_session_snapshot_json(
 		const nv_workspace_session_t *session, unsigned int output_sequence,
 		unsigned int request_sequence, const char trigger[], char **json)
 {
 	if(json != NULL) *json = NULL;
-	if(session == NULL || json == NULL || !session_tabs_are_valid(session))
+	if(session == NULL || json == NULL || !session_tabs_are_valid(session) ||
+			!session_marks_are_valid(session))
 		return NV_PROTOCOL_JSON_ERROR;
 	char *base = NULL;
 	const nv_protocol_json_result_t result =
@@ -1086,7 +1152,8 @@ nv_protocol_preview_workspace_session_snapshot_json(
 		json_object_get_object(root, "payload");
 	if(payload == NULL || set_session_tabs(payload, "left_tabs", session,
 			NV_SESSION_LEFT) != JSONSuccess || set_session_tabs(payload, "right_tabs",
-			session, NV_SESSION_RIGHT) != JSONSuccess)
+			session, NV_SESSION_RIGHT) != JSONSuccess ||
+			set_session_marks(payload, session) != JSONSuccess)
 	{
 		json_value_free(value);
 		return NV_PROTOCOL_JSON_ERROR;

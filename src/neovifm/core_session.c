@@ -286,6 +286,7 @@ static int copy_action_string(JSON_Object *payload, const char field[],
 		char **result);
 static int copy_search_string(JSON_Object *payload, const char field[],
 		char **result);
+static int parse_mark_char(JSON_Object *payload, char *mark);
 static int parse_u64_field(JSON_Object *object, const char field[],
 		uint64_t *result);
 
@@ -357,6 +358,16 @@ copy_search_string(JSON_Object *payload, const char field[], char **result)
 		return -1;
 	*result = strdup(value);
 	return *result == NULL ? -1 : 0;
+}
+
+static int
+parse_mark_char(JSON_Object *payload, char *mark)
+{
+	const char *const value = json_object_get_string(payload, "mark");
+	if(value == NULL || value[0] < 'a' || value[0] > 'z' || value[1] != '\0')
+		return -1;
+	*mark = value[0];
+	return 0;
 }
 
 static int
@@ -680,6 +691,72 @@ parse_command(const char line[], unsigned int previous_sequence,
 			return -1;
 		}
 		command->owns_change_dir_path = 1;
+	}
+	else if(strcmp(action, "set-filter") == 0)
+	{
+		JSON_Value *const pattern_value = json_object_get_value(payload,
+				"pattern");
+		if(pattern_value == NULL ||
+				json_value_get_type(pattern_value) != JSONString)
+		{
+			json_value_free(value);
+			return -1;
+		}
+		const char *const pattern = json_value_get_string(pattern_value);
+		if(pattern == NULL ||
+				strlen(pattern) > NV_SESSION_MAX_FILTER_BYTES)
+		{
+			json_value_free(value);
+			return -1;
+		}
+		int invert = 0;
+		JSON_Value *const invert_value = json_object_get_value(payload,
+				"invert");
+		if(invert_value != NULL)
+		{
+			if(json_value_get_type(invert_value) != JSONBoolean)
+			{
+				json_value_free(value);
+				return -1;
+			}
+			invert = json_value_get_boolean(invert_value) != 0;
+		}
+		if(parse_optional_pane(payload, command) != 0)
+		{
+			json_value_free(value);
+			return -1;
+		}
+		command->kind = NV_SESSION_SET_FILTER;
+		command->filter_pattern = strdup(pattern);
+		if(command->filter_pattern == NULL)
+		{
+			nv_session_command_free(command);
+			json_value_free(value);
+			return -1;
+		}
+		command->owns_filter_fields = 1;
+		command->filter_invert = pattern[0] == '\0' ? 0 : invert;
+	}
+	else if(strcmp(action, "set-mark") == 0 ||
+			strcmp(action, "jump-mark") == 0)
+	{
+		command->kind = strcmp(action, "set-mark") == 0 ?
+			NV_SESSION_SET_MARK : NV_SESSION_JUMP_MARK;
+		if(parse_mark_char(payload, &command->mark) != 0 ||
+				parse_optional_pane(payload, command) != 0)
+		{
+			json_value_free(value);
+			return -1;
+		}
+	}
+	else if(strcmp(action, "delete-mark") == 0)
+	{
+		command->kind = NV_SESSION_DELETE_MARK;
+		if(parse_mark_char(payload, &command->mark) != 0)
+		{
+			json_value_free(value);
+			return -1;
+		}
 	}
 	else if(strcmp(action, "toggle-selection") == 0) command->kind = NV_SESSION_TOGGLE_SELECTION;
 	else if(strcmp(action, "refresh") == 0) command->kind = NV_SESSION_REFRESH;

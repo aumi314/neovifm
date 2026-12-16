@@ -4,7 +4,12 @@ export const CMDLINE_HISTORY_LIMIT = 64
 
 export const CMDLINE_COMMANDS = [
   "cd",
+  "delmarks",
+  "filter",
+  "filter!",
   "hidden",
+  "mark",
+  "marks",
   "mkdir",
   "nohidden",
   "q",
@@ -18,6 +23,7 @@ export const CMDLINE_COMMANDS = [
   "tabprev",
   "togglehidden",
   "undo",
+  "unfilter",
 ] as const
 
 export type CmdlineSortKey = Extract<PaneSortKey, "name" | "size" | "mtime" | "extension">
@@ -33,6 +39,10 @@ export type CmdlineCommand =
   | Readonly<{ kind: "close-tab" }>
   | Readonly<{ kind: "tab-cycle"; delta: -1 | 1 }>
   | Readonly<{ kind: "toggle-hidden"; mode: "show" | "hide" | "toggle" }>
+  | Readonly<{ kind: "set-filter"; pattern: string; invert: boolean }>
+  | Readonly<{ kind: "set-mark"; mark: string }>
+  | Readonly<{ kind: "delete-marks"; marks: readonly string[] }>
+  | Readonly<{ kind: "show-marks" }>
   | Readonly<{ kind: "undo" }>
   | Readonly<{ kind: "quit" }>
   | Readonly<{ kind: "refresh" }>
@@ -75,6 +85,14 @@ function validBasename(name: string): boolean {
     && !name.includes("\r")
 }
 
+function validFilterPattern(pattern: string): boolean {
+  return pattern.length > 0
+    && UTF8.encode(pattern).byteLength <= 255
+    && !pattern.includes("\0")
+    && !pattern.includes("\n")
+    && !pattern.includes("\r")
+}
+
 export function parseCommandLine(input: string): CmdlineParseResult {
   const trimmed = input.trim()
   if (trimmed.length === 0) return parseError("Empty command")
@@ -91,6 +109,31 @@ export function parseCommandLine(input: string): CmdlineParseResult {
       return validPath(argument)
         ? parsed({ kind: "change-dir", path: argument })
         : parseError("Invalid path")
+    case "filter":
+      if (argument.length === 0) return parsed({ kind: "set-filter", pattern: "", invert: false })
+      return validFilterPattern(argument)
+        ? parsed({ kind: "set-filter", pattern: argument, invert: false })
+        : parseError("Invalid filter pattern")
+    case "filter!":
+      if (argument.length === 0) return parseError("Usage: filter! <pattern>")
+      return validFilterPattern(argument)
+        ? parsed({ kind: "set-filter", pattern: argument, invert: true })
+        : parseError("Invalid filter pattern")
+    case "unfilter":
+      return noArgumentCommand(name, { kind: "set-filter", pattern: "", invert: false }, argument)
+    case "mark":
+      if (!/^[a-z]$/.test(argument)) return parseError("Usage: mark <a-z>")
+      return parsed({ kind: "set-mark", mark: argument })
+    case "delmarks": {
+      const letters = argument.replace(/\s+/g, "")
+      if (letters.length === 0) return parseError("Usage: delmarks <letters>")
+      if (!/^[a-z]+$/.test(letters) || letters.length > 26) {
+        return parseError("Marks must be lowercase letters a-z")
+      }
+      return parsed({ kind: "delete-marks", marks: [...new Set(letters)] })
+    }
+    case "marks":
+      return noArgumentCommand(name, { kind: "show-marks" }, argument)
     case "mkdir":
       if (argument.length === 0) return parseError("Usage: mkdir <name>")
       return validBasename(argument)

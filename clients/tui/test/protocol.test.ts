@@ -90,6 +90,89 @@ describe("JSONL protocol", () => {
     })).toThrow("payload.left.show_hidden")
   })
 
+test("accepts additive filename filter metadata and rejects invalid values", () => {
+  const pane = {
+    cwd_display: "/tmp", cwd_bytes_hex: "2f746d70", generated_at_unix_ms: "0",
+    cursor: -1, entry_count: 0, entries: [],
+  }
+  const legacy = parseProtocolRecord({
+    protocol: "neovifm-core", version: 0, type: "snapshot", sequence: 1, payload: pane,
+  })
+  if (legacy.type !== "snapshot") throw new Error("expected snapshot")
+  expect(legacy.payload.filter_pattern).toBeUndefined()
+  expect(legacy.payload.filter_invert).toBeUndefined()
+
+  const filtered = parseProtocolRecord({
+    protocol: "neovifm-core", version: 3, type: "workspace-snapshot", sequence: 1,
+    payload: {
+      command_sequence: 0, trigger: "initial", active_pane: "left",
+      left: { ...pane, filter_pattern: "*.txt", filter_invert: true, filter_active: true },
+      right: pane,
+    },
+  })
+  if (filtered.type !== "workspace-snapshot") throw new Error("expected workspace")
+  expect(filtered.payload.left.filter_pattern).toBe("*.txt")
+  expect(filtered.payload.left.filter_invert).toBe(true)
+  expect(filtered.payload.right.filter_pattern).toBeUndefined()
+
+  expect(() => parseProtocolRecord({
+    protocol: "neovifm-core", version: 0, type: "snapshot", sequence: 1,
+    payload: { ...pane, filter_pattern: "a".repeat(256) },
+  })).toThrow("filter_pattern")
+  expect(() => parseProtocolRecord({
+    protocol: "neovifm-core", version: 0, type: "snapshot", sequence: 1,
+    payload: { ...pane, filter_pattern: "bad\0pattern" },
+  })).toThrow("filter_pattern")
+  expect(() => parseProtocolRecord({
+    protocol: "neovifm-core", version: 0, type: "snapshot", sequence: 1,
+    payload: { ...pane, filter_invert: "true" },
+  })).toThrow("filter_invert")
+})
+
+test("accepts bounded workspace marks and rejects malformed mark tables", () => {
+  const pane = {
+    cwd_display: "/tmp", cwd_bytes_hex: "2f746d70", generated_at_unix_ms: "0",
+    cursor: -1, entry_count: 0, entries: [],
+  }
+  const workspacePayload = {
+    command_sequence: 1, trigger: "command", active_pane: "left", left: pane, right: pane,
+  }
+  const record = parseProtocolRecord({
+    protocol: "neovifm-core", version: 3, type: "workspace-snapshot", sequence: 2,
+    payload: {
+      ...workspacePayload,
+      marks: [
+        { mark: "a", path_display: "/tmp" },
+        { mark: "b", path_display: "/var" },
+      ],
+    },
+  })
+  if (record.type !== "workspace-snapshot") throw new Error("expected workspace")
+  expect(record.payload.marks).toEqual([
+    { mark: "a", path_display: "/tmp" },
+    { mark: "b", path_display: "/var" },
+  ])
+  expect(Object.isFrozen(record.payload.marks)).toBe(true)
+  expect(Object.isFrozen(record.payload.marks?.[0])).toBe(true)
+
+  for (const marks of [
+    [{ mark: "A", path_display: "/tmp" }],
+    [{ mark: "a", path_display: "/tmp" }, { mark: "a", path_display: "/var" }],
+    Array.from({ length: 27 }, (_, index) => ({
+      mark: String.fromCharCode(97 + (index % 26)),
+      path_display: `/tmp/${index}`,
+    })),
+    [{ mark: "a", path_display: "" }],
+    [{ mark: "a" }],
+    "not-an-array",
+  ]) {
+    expect(() => parseProtocolRecord({
+      protocol: "neovifm-core", version: 3, type: "workspace-snapshot", sequence: 2,
+      payload: { ...workspacePayload, marks },
+    })).toThrow("marks")
+  }
+})
+
   test("accepts additive owner and group display fields", () => {
     const record = parseProtocolRecord({
       protocol: "neovifm-core", version: 0, type: "snapshot", sequence: 1,

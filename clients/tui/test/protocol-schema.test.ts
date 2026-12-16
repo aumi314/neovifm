@@ -1,7 +1,14 @@
 import { expect, test } from "bun:test"
 import { resolve } from "node:path"
 
-import { MAX_PANE_TABS, MAX_SNAPSHOT_ENTRIES, MAX_WORKSPACE_ENTRIES, parseProtocolRecord } from "../src/protocol.js"
+import {
+  MAX_FILTER_PATTERN_BYTES,
+  MAX_PANE_MARKS,
+  MAX_PANE_TABS,
+  MAX_SNAPSHOT_ENTRIES,
+  MAX_WORKSPACE_ENTRIES,
+  parseProtocolRecord,
+} from "../src/protocol.js"
 
 function objectValue(value: unknown): Readonly<Record<string, unknown>> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
@@ -164,6 +171,38 @@ test("v3 schema exposes bounded change-dir navigation", () => {
     maxLength: 4096,
   })
   expect(objectValue(properties.pane).enum).toEqual(["left", "right"])
+})
+
+test("v3 schema exposes filename filters and named directory marks", () => {
+  const paneSnapshot = objectValue(previewSessionDefinitions.paneSnapshot)
+  const paneSnapshotParts = paneSnapshot.allOf
+  if (!Array.isArray(paneSnapshotParts)) throw new Error("expected pane snapshot allOf")
+  const paneProperties = objectValue(objectValue(paneSnapshotParts[1]).properties)
+  expect(objectValue(paneProperties.filter_pattern)).toMatchObject({
+    type: "string",
+    minLength: 1,
+    maxLength: MAX_FILTER_PATTERN_BYTES,
+  })
+  expect(objectValue(paneProperties.filter_invert)).toEqual({ type: "boolean" })
+
+  const workspace = objectValue(previewSessionDefinitions.workspaceSnapshot)
+  const workspaceParts = workspace.allOf
+  if (!Array.isArray(workspaceParts)) throw new Error("expected workspace allOf")
+  const workspacePayload = objectValue(objectValue(objectValue(workspaceParts[1]).properties).payload)
+  const workspaceProperties = objectValue(workspacePayload.properties)
+  const marks = objectValue(workspaceProperties.marks)
+  expect(marks.maxItems).toBe(MAX_PANE_MARKS)
+  expect(marks.items).toEqual({ $ref: "#/$defs/markEntry" })
+  const markEntry = objectValue(previewSessionDefinitions.markEntry)
+  expect(markEntry.required).toEqual(["mark", "path_display"])
+  expect(objectValue(objectValue(markEntry.properties).mark).pattern).toBe("^[a-z]$")
+
+  const commandPayload = objectValue(previewSessionDefinitions.commandPayload)
+  const serialized = JSON.stringify(commandPayload)
+  expect(serialized).toContain('"set-filter"')
+  expect(serialized).toContain('"set-mark"')
+  expect(serialized).toContain('"jump-mark"')
+  expect(serialized).toContain('"delete-mark"')
 })
 
 test("v3 schema exposes the core-owned undo command", () => {

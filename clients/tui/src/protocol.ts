@@ -17,6 +17,8 @@ export const MAX_PROTOCOL_RECORDS = 2
 export const MAX_SNAPSHOT_ENTRIES = 4096
 export const MAX_WORKSPACE_ENTRIES = 4096
 export const MAX_PANE_TABS = 8
+export const MAX_PANE_MARKS = 26
+export const MAX_FILTER_PATTERN_BYTES = 255
 
 const MAX_DISPLAY_TEXT_BYTES = 16 * 1024
 const MAX_HEX_TEXT_BYTES = 32 * 1024
@@ -90,6 +92,8 @@ export interface SnapshotPayload {
   readonly sort_key: PaneSortKey
   readonly sort_descending: boolean
   readonly filter_active: boolean
+  readonly filter_pattern?: string
+  readonly filter_invert?: boolean
   readonly show_hidden?: boolean
   readonly entries: readonly SnapshotEntry[]
 }
@@ -114,12 +118,18 @@ export interface PaneTabPayload {
   readonly resource_kind?: "archive" | "ssh"
 }
 
+export interface MarkPayload {
+  readonly mark: string
+  readonly path_display: string
+}
+
 export interface WorkspaceSnapshotPayload {
   readonly active_pane: PaneId
   readonly left: SnapshotPayload
   readonly right: SnapshotPayload
   readonly left_tabs?: readonly PaneTabPayload[]
   readonly right_tabs?: readonly PaneTabPayload[]
+  readonly marks?: readonly MarkPayload[]
 }
 
 export interface SessionWorkspaceSnapshotPayload extends WorkspaceSnapshotPayload {
@@ -547,6 +557,12 @@ function parseSnapshotPayload(value: unknown, path = "payload"): SnapshotPayload
   const sortKey = payload.sort_key === undefined ? "name" : parsePaneSortKey(payload.sort_key, `${path}.sort_key`)
   const sortDescending = payload.sort_descending === undefined ? false : booleanValue(payload.sort_descending, `${path}.sort_descending`)
   const filterActive = payload.filter_active === undefined ? false : booleanValue(payload.filter_active, `${path}.filter_active`)
+  const filterPattern = payload.filter_pattern === undefined ? undefined : (() => {
+    const pattern = boundedString(payload.filter_pattern, `${path}.filter_pattern`, MAX_FILTER_PATTERN_BYTES)
+    if (pattern.includes("\0")) return invalid(`${path}.filter_pattern`, "must not contain NUL")
+    return pattern
+  })()
+  const filterInvert = payload.filter_invert === undefined ? undefined : booleanValue(payload.filter_invert, `${path}.filter_invert`)
   const showHidden = payload.show_hidden === undefined ? undefined : booleanValue(payload.show_hidden, `${path}.show_hidden`)
 
   return frozen({
@@ -577,6 +593,8 @@ function parseSnapshotPayload(value: unknown, path = "payload"): SnapshotPayload
     sort_key: sortKey,
     sort_descending: sortDescending,
     filter_active: filterActive,
+    ...(filterPattern === undefined ? {} : { filter_pattern: filterPattern }),
+    ...(filterInvert === undefined ? {} : { filter_invert: filterInvert }),
     ...(showHidden === undefined ? {} : { show_hidden: showHidden }),
     entries,
   })
@@ -652,13 +670,34 @@ function parseWorkspaceSnapshotPayload(value: unknown): WorkspaceSnapshotPayload
   if (left.entry_count + right.entry_count > MAX_WORKSPACE_ENTRIES) {
     return invalid("payload", `must not contain more than ${MAX_WORKSPACE_ENTRIES} combined entries`)
   }
+  const marks = parseMarks(payload.marks, "payload.marks")
   return frozen({
     active_pane: parsePaneId(payload.active_pane, "payload.active_pane"),
     left,
     right,
     left_tabs: parsePaneTabs(payload.left_tabs, "payload.left_tabs", left),
     right_tabs: parsePaneTabs(payload.right_tabs, "payload.right_tabs", right),
+    ...(marks === undefined ? {} : { marks }),
   })
+}
+
+function parseMarks(value: unknown, path: string): readonly MarkPayload[] | undefined {
+  if (value === undefined) return undefined
+  if (!Array.isArray(value) || value.length > MAX_PANE_MARKS) {
+    return invalid(path, `must contain at most ${MAX_PANE_MARKS} marks`)
+  }
+  const seen = new Set<string>()
+  const marks = value.map((item, index) => {
+    const object = objectValue(item, `${path}[${index}]`)
+    const mark = patternString(object.mark, `${path}[${index}].mark`, /^[a-z]$/, 1)
+    if (seen.has(mark)) return invalid(path, "must contain unique marks")
+    seen.add(mark)
+    return frozen({
+      mark,
+      path_display: displayString(object.path_display, `${path}[${index}].path_display`, false),
+    })
+  })
+  return frozen(marks)
 }
 
 function parseSessionWorkspaceSnapshotPayload(value: unknown): SessionWorkspaceSnapshotPayload {

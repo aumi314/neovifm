@@ -90,6 +90,8 @@ typedef struct
 	nv_pane_sort_key_t sort_key;
 	int sort_descending;
 	int filter_active;
+	char *filter_pattern;
+	int filter_invert;
 	int show_hidden;
 	nv_pane_entry_t *entries;
 } nv_pane_snapshot_t;

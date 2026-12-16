@@ -89,6 +89,9 @@ export type CoreSessionCommand =
   | Readonly<{ action: "toggle-hidden"; mode?: "toggle" | "show" | "hide"; pane?: "left" | "right" }>
   | Readonly<{ action: "history-back" | "history-forward" | "go-home"; pane?: "left" | "right" }>
   | Readonly<{ action: "change-dir"; path: string; pane?: "left" | "right" }>
+  | Readonly<{ action: "set-filter"; pattern: string; invert?: boolean; pane?: "left" | "right" }>
+  | Readonly<{ action: "set-mark" | "jump-mark"; mark: string; pane?: "left" | "right" }>
+  | Readonly<{ action: "delete-mark"; mark: string }>
   | Readonly<{ action: "sort-cycle"; pane?: "left" | "right"; delta: -1 | 1 }>
   | Readonly<{ action: "sort-by"; pane: "left" | "right"; key: PaneSortKey }>
   | Readonly<{ action: "tab-cycle"; delta: number }>

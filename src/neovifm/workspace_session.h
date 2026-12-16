@@ -16,6 +16,7 @@
 
 #define NV_SESSION_MAX_NAME_BYTES 255U
 #define NV_SESSION_MAX_SEARCH_BYTES 255U
+#define NV_SESSION_MAX_FILTER_BYTES 255U
 #define NV_SESSION_MAX_PATH_BYTES 4096U
 #define NV_SESSION_MAX_ACTION_PATHS 64U
 #define NV_SESSION_MAX_TABS 8U
@@ -82,6 +83,10 @@ typedef enum
 	NV_SESSION_HISTORY_FORWARD,
 	NV_SESSION_GO_HOME,
 	NV_SESSION_CHANGE_DIR,
+	NV_SESSION_SET_FILTER,
+	NV_SESSION_SET_MARK,
+	NV_SESSION_JUMP_MARK,
+	NV_SESSION_DELETE_MARK,
 } nv_session_command_kind_t;
 
 typedef struct
@@ -105,6 +110,10 @@ typedef struct
 	int search_direction;
 	int owns_search_fields;
 	int owns_change_dir_path;
+	char *filter_pattern;
+	int filter_invert;
+	int owns_filter_fields;
+	char mark;
 	char *action_cwd_bytes_hex;
 	uint64_t action_snapshot_revision;
 	uint64_t action_cwd_device;
@@ -233,6 +242,7 @@ typedef struct
 	char *right_search_query;
 	int left_search_direction;
 	int right_search_direction;
+	char *marks[26];
 	uint64_t next_tab_id;
 } nv_workspace_session_t;
 
@@ -248,6 +258,8 @@ int nv_workspace_session_refresh_pane(nv_workspace_session_t *session,
 		nv_session_pane_t pane, nv_snapshot_error_t *error);
 int nv_workspace_session_refresh_tab(nv_workspace_session_t *session,
 		nv_session_pane_t pane, uint64_t tab_id, nv_snapshot_error_t *error);
+const char *nv_workspace_session_mark_path(
+		const nv_workspace_session_t *session, char mark);
 const nv_pane_snapshot_t *nv_workspace_session_active(
 		const nv_workspace_session_t *session);
 const char *nv_workspace_session_active_name(const nv_workspace_session_t *session);
