@@ -85,8 +85,14 @@ test("keeps shifted navigation and quit/refresh keys aligned with Vifm", () => {
   expect(map.handle(key("home"))).toEqual({ kind: "command", command: { action: "move-to", target: "first" } })
   expect(map.handle(key("end"))).toEqual({ kind: "command", command: { action: "move-to", target: "last" } })
   expect(map.handle(key("l", { ctrl: true }))).toEqual({ kind: "command", command: { action: "refresh" } })
-  expect(map.handle(key("h", { shift: true, sequence: "H" }))).toEqual({ kind: "unhandled" })
-  expect(map.handle(key("l", { shift: true, sequence: "L" }))).toEqual({ kind: "unhandled" })
+  expect(map.handle(key("h", { shift: true, sequence: "H" }))).toEqual({
+    kind: "command",
+    command: { action: "history-back" },
+  })
+  expect(map.handle(key("l", { shift: true, sequence: "L" }))).toEqual({
+    kind: "command",
+    command: { action: "history-forward" },
+  })
   expect(map.handle(key("q"))).toEqual({ kind: "pending" })
   expect(map.handle(key("j"))).toEqual({ kind: "unhandled" })
   expect(map.handle(key("r"))).toEqual({ kind: "unhandled" })
@@ -95,6 +101,49 @@ test("keeps shifted navigation and quit/refresh keys aligned with Vifm", () => {
   expect(map.handle(key("q", { shift: true, sequence: "Q" }))).toEqual({ kind: "cancel" })
   expect(map.handle(key("z", { shift: true, sequence: "Z" }))).toEqual({ kind: "pending" })
   expect(map.handle(key("z", { shift: true, sequence: "Z" }))).toEqual({ kind: "cancel" })
+})
+
+test("maps hidden-file prefixes and directory history shortcuts", () => {
+  const map = new VifmKeymap()
+  expect(map.handle(key("z"))).toEqual({ kind: "pending" })
+  expect(map.handle(key("a"))).toEqual({
+    kind: "command",
+    command: { action: "toggle-hidden", mode: "toggle" },
+  })
+  expect(map.handle(key("z"))).toEqual({ kind: "pending" })
+  expect(map.handle(key("m"))).toEqual({
+    kind: "command",
+    command: { action: "toggle-hidden", mode: "hide" },
+  })
+  expect(map.handle(key("z"))).toEqual({ kind: "pending" })
+  expect(map.handle(key("o"))).toEqual({
+    kind: "command",
+    command: { action: "toggle-hidden", mode: "show" },
+  })
+  expect(map.handle(key("o", { ctrl: true }))).toEqual({
+    kind: "command",
+    command: { action: "history-back" },
+  })
+  expect(map.handle(key("h", { shift: true, sequence: "H" }))).toEqual({
+    kind: "command",
+    command: { action: "history-back" },
+  })
+  expect(map.handle(key("l", { shift: true, sequence: "L" }))).toEqual({
+    kind: "command",
+    command: { action: "history-forward" },
+  })
+  expect(map.handle(key("~", { sequence: "~" }))).toEqual({
+    kind: "command",
+    command: { action: "go-home" },
+  })
+  expect(map.handle(key("", { sequence: "~" }))).toEqual({
+    kind: "command",
+    command: { action: "go-home" },
+  })
+  expect(map.handle(key("tab", { sequence: "\t" }))).toEqual({
+    kind: "command",
+    command: { action: "focus-next" },
+  })
 })
 
 test("falls back to sequence when a terminal leaves key name empty", () => {

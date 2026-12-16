@@ -86,6 +86,8 @@ export type CoreSessionCommand =
   | Readonly<{ action: "move-to"; target: "first" | "last" }>
   | Readonly<{ action: "search"; query: string; direction: -1 | 1 }>
   | Readonly<{ action: "search-next"; direction: -1 | 1 }>
+  | Readonly<{ action: "toggle-hidden"; mode?: "toggle" | "show" | "hide"; pane?: "left" | "right" }>
+  | Readonly<{ action: "history-back" | "history-forward" | "go-home"; pane?: "left" | "right" }>
   | Readonly<{ action: "sort-cycle"; pane?: "left" | "right"; delta: -1 | 1 }>
   | Readonly<{ action: "sort-by"; pane: "left" | "right"; key: PaneSortKey }>
   | Readonly<{ action: "tab-cycle"; delta: number }>

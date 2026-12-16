@@ -208,6 +208,42 @@ nv_session_directory_exists(const char path[])
 #endif
 }
 
+char *
+nv_session_home_directory(void)
+{
+#ifndef _WIN32
+	char *const home = environment_value("HOME");
+	if(home != NULL && nv_session_directory_exists(home)) return home;
+	free(home);
+	return NULL;
+#else
+	char *const profile = environment_value("USERPROFILE");
+	if(profile != NULL && nv_session_directory_exists(profile)) return profile;
+	free(profile);
+	char *const drive = environment_value("HOMEDRIVE");
+	char *const path = environment_value("HOMEPATH");
+	if(drive == NULL || path == NULL)
+	{
+		free(drive);
+		free(path);
+		return NULL;
+	}
+	const size_t drive_length = strlen(drive);
+	const size_t path_length = strlen(path);
+	char *const home = malloc(drive_length + path_length + 1U);
+	if(home != NULL)
+	{
+		memcpy(home, drive, drive_length);
+		memcpy(home + drive_length, path, path_length + 1U);
+	}
+	free(drive);
+	free(path);
+	if(home != NULL && nv_session_directory_exists(home)) return home;
+	free(home);
+	return NULL;
+#endif
+}
+
 FILE *
 nv_session_fopen(const char path[], const char mode[])
 {

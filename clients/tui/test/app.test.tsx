@@ -1612,3 +1612,50 @@ test("rename queue skips unchanged names and re-resolves identity against the la
     name: "later.txt",
   }])
 })
+
+test("routes hidden-file and directory history shortcuts to the core", async () => {
+  const sent: unknown[] = []
+  setup = await testRender(() => <App workspace={workspace} onCommand={(command) => { sent.push(command) }} />, { width: 100, height: 20 })
+  await setup.renderOnce()
+
+  setup.mockInput.pressKey("z")
+  setup.mockInput.pressKey("a")
+  expect(sent.at(-1)).toEqual({ action: "toggle-hidden", mode: "toggle" })
+  setup.mockInput.pressKey("z")
+  setup.mockInput.pressKey("m")
+  expect(sent.at(-1)).toEqual({ action: "toggle-hidden", mode: "hide" })
+  setup.mockInput.pressKey("z")
+  setup.mockInput.pressKey("o")
+  expect(sent.at(-1)).toEqual({ action: "toggle-hidden", mode: "show" })
+  setup.mockInput.pressKey("H")
+  expect(sent.at(-1)).toEqual({ action: "history-back" })
+  setup.mockInput.pressKey("L")
+  expect(sent.at(-1)).toEqual({ action: "history-forward" })
+  setup.mockInput.pressKey("o", { ctrl: true })
+  expect(sent.at(-1)).toEqual({ action: "history-back" })
+  setup.mockInput.pressKey("~")
+  expect(sent.at(-1)).toEqual({ action: "go-home" })
+  setup.mockInput.pressTab()
+  expect(sent.at(-1)).toEqual({ action: "focus-next" })
+})
+
+test("shows a hidden-file indicator only when hidden entries are filtered", async () => {
+  const [current, setCurrent] = createSignal<WorkspaceSnapshotPayload>(workspace)
+  setup = await testRender(() => <App workspace={current()} />, { width: 100, height: 20 })
+  await setup.renderOnce()
+  expect(setup.captureCharFrame()).not.toContain("(hidden)")
+
+  setCurrent({
+    ...workspace,
+    left: { ...workspace.left, show_hidden: false, filtered_count: 1, filter_active: true },
+  })
+  await setup.renderOnce()
+  expect(setup.captureCharFrame()).toContain("1 items (hidden)")
+
+  setCurrent({
+    ...workspace,
+    left: { ...workspace.left, show_hidden: false, filtered_count: 0, filter_active: false },
+  })
+  await setup.renderOnce()
+  expect(setup.captureCharFrame()).not.toContain("(hidden)")
+})

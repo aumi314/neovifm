@@ -20,6 +20,7 @@
 #define NV_SESSION_MAX_TABS 8U
 #define NV_SESSION_MAX_TAB_CYCLE 999
 #define NV_SESSION_MAX_CURSOR_HISTORY 128U
+#define NV_SESSION_MAX_DIRECTORY_HISTORY 64U
 
 typedef enum
 {
@@ -33,6 +34,13 @@ typedef enum
 	NV_SESSION_RESOURCE_ARCHIVE,
 	NV_SESSION_RESOURCE_SSH,
 } nv_session_resource_kind_t;
+
+typedef enum
+{
+	NV_SESSION_HIDDEN_TOGGLE,
+	NV_SESSION_HIDDEN_SHOW,
+	NV_SESSION_HIDDEN_HIDE,
+} nv_session_hidden_mode_t;
 
 typedef enum
 {
@@ -68,6 +76,10 @@ typedef enum
 	NV_SESSION_CANCEL_ACTION,
 	NV_SESSION_CANCEL_RESOURCE,
 	NV_SESSION_RETRY_ACTION,
+	NV_SESSION_TOGGLE_HIDDEN,
+	NV_SESSION_HISTORY_BACK,
+	NV_SESSION_HISTORY_FORWARD,
+	NV_SESSION_GO_HOME,
 } nv_session_command_kind_t;
 
 typedef struct
@@ -110,6 +122,7 @@ typedef struct
 	uint64_t resource_task_id;
 	char *resource_remote;
 	int owns_resource_fields;
+	nv_session_hidden_mode_t hidden_mode;
 	nv_session_pane_t preview_target_pane;
 	char *preview_cwd_bytes_hex;
 	uint64_t preview_snapshot_revision;
@@ -177,6 +190,9 @@ typedef struct
 	uint64_t id;
 	nv_pane_snapshot_t snapshot;
 	nv_session_resource_t resource;
+	char *directory_history[NV_SESSION_MAX_DIRECTORY_HISTORY];
+	size_t directory_history_count;
+	size_t directory_history_index;
 } nv_session_tab_t;
 
 typedef struct

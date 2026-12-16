@@ -36,6 +36,7 @@ typedef struct
 	char *cursor_path_bytes_hex;
 	nv_pane_sort_key_t sort_key;
 	int sort_descending;
+	int show_hidden;
 	int resource;
 } nv_persisted_tab_t;
 
@@ -89,10 +90,19 @@ static int search_snapshot(nv_pane_snapshot_t *snapshot, const char query[],
 		int direction, nv_snapshot_error_t *error);
 static int find_tab_index(const nv_session_tabs_t *tabs, uint64_t id,
 		size_t *index);
+static void directory_history_free(nv_session_tab_t *tab);
+static int directory_history_init(nv_session_tab_t *tab,
+		const char directory_bytes_hex[], nv_snapshot_error_t *error);
+static int directory_history_push(nv_session_tab_t *tab,
+		const char directory_bytes_hex[], nv_snapshot_error_t *error);
+static int apply_show_hidden_filter(nv_pane_snapshot_t *snapshot);
 static int replace_snapshot(nv_workspace_session_t *session,
 		nv_pane_snapshot_t *current, nv_session_pane_t pane, uint64_t tab_id,
 		const char path[],
 		nv_snapshot_error_t *error);
+static int replace_snapshot_with_show_hidden(nv_workspace_session_t *session,
+		nv_pane_snapshot_t *current, nv_session_pane_t pane, uint64_t tab_id,
+		const char path[], int show_hidden, nv_snapshot_error_t *error);
 static char *hex_decode(const char hex[]);
 static char *parent_path(const char path[]);
 static int refresh_snapshot(nv_workspace_session_t *session,
@@ -281,6 +291,149 @@ cursor_history_lookup(const nv_session_cursor_history_t *history,
 	return NULL;
 }
 
+static void
+directory_history_free(nv_session_tab_t *tab)
+{
+	if(tab == NULL) return;
+	for(size_t i = 0U; i < tab->directory_history_count; ++i)
+		free(tab->directory_history[i]);
+	memset(tab->directory_history, 0, sizeof(tab->directory_history));
+	tab->directory_history_count = 0U;
+	tab->directory_history_index = 0U;
+}
+
+static int
+directory_history_init(nv_session_tab_t *tab,
+		const char directory_bytes_hex[], nv_snapshot_error_t *error)
+{
+	if(tab == NULL || directory_bytes_hex == NULL)
+		return set_error(error, "invalid-history",
+				"directory history identity is invalid");
+	if(tab->directory_history_count != 0U)
+	{
+		if(tab->directory_history_index >= tab->directory_history_count)
+			return set_error(error, "invalid-history",
+					"directory history position is invalid");
+		return 0;
+	}
+	char *const entry = strdup(directory_bytes_hex);
+	if(entry == NULL)
+		return set_error(error, "out-of-memory",
+				"failed to allocate directory history");
+	tab->directory_history[0] = entry;
+	tab->directory_history_count = 1U;
+	tab->directory_history_index = 0U;
+	return 0;
+}
+
+static int
+directory_history_push(nv_session_tab_t *tab,
+		const char directory_bytes_hex[], nv_snapshot_error_t *error)
+{
+	if(tab == NULL || directory_bytes_hex == NULL)
+		return set_error(error, "invalid-history",
+				"directory history identity is invalid");
+	if(tab->directory_history_count == 0U)
+		return directory_history_init(tab, directory_bytes_hex, error);
+	if(tab->directory_history_index >= tab->directory_history_count)
+		tab->directory_history_index = tab->directory_history_count - 1U;
+	if(strcmp(tab->directory_history[tab->directory_history_index],
+			directory_bytes_hex) == 0)
+		return 0;
+	char *const entry = strdup(directory_bytes_hex);
+	if(entry == NULL)
+		return set_error(error, "out-of-memory",
+				"failed to allocate directory history");
+	for(size_t i = tab->directory_history_index + 1U;
+			i < tab->directory_history_count; ++i)
+	{
+		free(tab->directory_history[i]);
+		tab->directory_history[i] = NULL;
+	}
+	tab->directory_history_count = tab->directory_history_index + 1U;
+	if(tab->directory_history_count == NV_SESSION_MAX_DIRECTORY_HISTORY)
+	{
+		free(tab->directory_history[0]);
+		for(size_t i = 1U; i < tab->directory_history_count; ++i)
+			tab->directory_history[i - 1U] = tab->directory_history[i];
+		tab->directory_history[NV_SESSION_MAX_DIRECTORY_HISTORY - 1U] = NULL;
+		--tab->directory_history_count;
+	}
+	tab->directory_history[tab->directory_history_count++] = entry;
+	tab->directory_history_index = tab->directory_history_count - 1U;
+	return 0;
+}
+
+static void
+session_entry_free(nv_pane_entry_t *entry)
+{
+	free(entry->name_display);
+	free(entry->name_bytes_hex);
+	free(entry->path_display);
+	free(entry->path_bytes_hex);
+	free(entry->owner_display);
+	free(entry->group_display);
+	memset(entry, 0, sizeof(*entry));
+}
+
+static int
+apply_show_hidden_filter(nv_pane_snapshot_t *snapshot)
+{
+	if(snapshot == NULL || snapshot->show_hidden)
+		return 0;
+	const int old_cursor = snapshot->cursor;
+	int cursor_kept = 0;
+	size_t new_cursor = 0U;
+	size_t write = 0U;
+	size_t omitted = 0U;
+	for(size_t read = 0U; read < snapshot->entry_count; ++read)
+	{
+		nv_pane_entry_t *const entry = &snapshot->entries[read];
+		if(entry->hidden)
+		{
+			if(entry->selected && snapshot->selection_count > 0U)
+				--snapshot->selection_count;
+			session_entry_free(entry);
+			++omitted;
+			continue;
+		}
+		if(write != read)
+		{
+			snapshot->entries[write] = *entry;
+			memset(entry, 0, sizeof(*entry));
+		}
+		if((int)read == old_cursor)
+		{
+			cursor_kept = 1;
+			new_cursor = write;
+		}
+		++write;
+	}
+	snapshot->entry_count = write;
+	if(write == 0U)
+		snapshot->cursor = -1;
+	else if(old_cursor >= 0)
+	{
+		if(cursor_kept)
+			snapshot->cursor = (int)new_cursor;
+		else
+			snapshot->cursor = (int)((size_t)old_cursor < write
+				? (size_t)old_cursor : write - 1U);
+	}
+	else
+		snapshot->cursor = -1;
+	if(omitted > 0U)
+	{
+		if(snapshot->filtered_count >
+				NV_PANE_SNAPSHOT_MAX_ENTRIES - omitted)
+			snapshot->filtered_count = NV_PANE_SNAPSHOT_MAX_ENTRIES;
+		else
+			snapshot->filtered_count += omitted;
+		snapshot->filter_active = 1;
+	}
+	return 0;
+}
+
 static char **
 pane_search_query(nv_workspace_session_t *session, nv_session_pane_t pane)
 {
@@ -388,6 +541,21 @@ ensure_tabs(nv_workspace_session_t *session, nv_snapshot_error_t *error)
 		tabs->items[0].id = id;
 		tabs->count = 1U;
 		tabs->active = 0U;
+	}
+	for(nv_session_pane_t pane = NV_SESSION_LEFT; pane <= NV_SESSION_RIGHT; ++pane)
+	{
+		nv_session_tabs_t *const tabs = pane_tabs(session, pane);
+		for(size_t i = 0U; i < tabs->count; ++i)
+		{
+			const nv_pane_snapshot_t *const snapshot =
+				tab_snapshot(session, pane, i);
+			if(snapshot == NULL || snapshot->cwd_bytes_hex == NULL)
+				return set_error(error, "invalid-tab",
+						"session tab directory is invalid");
+			if(directory_history_init(&tabs->items[i],
+					snapshot->cwd_bytes_hex, error) != 0)
+				return -1;
+		}
 	}
 	return 0;
 }
@@ -562,6 +730,15 @@ replace_snapshot(nv_workspace_session_t *session, nv_pane_snapshot_t *current,
 		nv_session_pane_t pane, uint64_t tab_id, const char path[],
 		nv_snapshot_error_t *error)
 {
+	return replace_snapshot_with_show_hidden(session, current, pane, tab_id,
+			path, current->show_hidden, error);
+}
+
+static int
+replace_snapshot_with_show_hidden(nv_workspace_session_t *session,
+		nv_pane_snapshot_t *current, nv_session_pane_t pane, uint64_t tab_id,
+		const char path[], int show_hidden, nv_snapshot_error_t *error)
+{
 	const nv_pane_sort_key_t sort_key = current->sort_key;
 	const int sort_descending = current->sort_descending;
 	char *const cursor_name = current->cursor < 0 ||
@@ -605,7 +782,9 @@ replace_snapshot(nv_workspace_session_t *session, nv_pane_snapshot_t *current,
 		if(remembered_path != NULL && strcmp(next.entries[i].path_bytes_hex,
 				remembered_path) == 0) next.cursor = (int)i;
 	}
+	next.show_hidden = show_hidden != 0;
 	nv_pane_snapshot_sort(&next, sort_key, sort_descending);
+	apply_show_hidden_filter(&next);
 	next.snapshot_revision = session->next_snapshot_revision++;
 	free(cursor_name);
 	nv_pane_snapshot_free(current);
@@ -928,6 +1107,7 @@ parse_persisted_tabs(JSON_Object *root, const char field[],
 		tab->cwd_bytes_hex = strdup(cwd);
 		if(tab->cwd_bytes_hex == NULL) return -2;
 		tab->sort_key = NV_SORT_NAME;
+		tab->show_hidden = 1;
 		const char *const sort = json_object_get_string(object, "sort_key");
 		if(sort != NULL && persisted_sort_key(sort, &tab->sort_key) != 0)
 		{
@@ -943,6 +1123,17 @@ parse_persisted_tabs(JSON_Object *root, const char field[],
 			}
 			tab->sort_descending = json_object_get_boolean(object,
 					"sort_descending");
+		}
+		if(json_object_has_value(object, "show_hidden"))
+		{
+			if(!json_object_has_value_of_type(object, "show_hidden",
+					JSONBoolean))
+			{
+				persisted_tab_free(tab);
+				return -1;
+			}
+			tab->show_hidden = json_object_get_boolean(object,
+					"show_hidden") != 0;
 		}
 		const char *const cursor = json_object_get_string(object,
 				"cursor_path_bytes_hex");
@@ -1087,7 +1278,8 @@ restore_persisted_tab(nv_workspace_session_t *session, nv_session_pane_t pane,
 		return set_error(error, "invalid-path",
 				"persisted directory identity is invalid");
 	}
-	if(replace_snapshot(session, snapshot, pane, id, path, error) != 0)
+	if(replace_snapshot_with_show_hidden(session, snapshot, pane, id, path,
+			stored->show_hidden, error) != 0)
 	{
 		free(path);
 		return -1;
@@ -1171,6 +1363,8 @@ nv_workspace_session_save_state(const nv_workspace_session_t *session,
 							persisted_sort_key_name(snapshot->sort_key)) != JSONSuccess ||
 						json_object_set_boolean(tab, "sort_descending",
 							snapshot->sort_descending) != JSONSuccess ||
+						json_object_set_boolean(tab, "show_hidden",
+							snapshot->show_hidden != 0) != JSONSuccess ||
 						(cursor != NULL && json_object_set_string(tab,
 							"cursor_path_bytes_hex", cursor) != JSONSuccess))) ||
 					json_array_append_value(array, tab_value) != JSONSuccess)
@@ -1486,6 +1680,7 @@ close_tab(nv_workspace_session_t *session, nv_session_pane_t pane,
 	{
 		nv_pane_snapshot_free(&tabs->items[index].snapshot);
 		resource_free(&tabs->items[index].resource);
+		directory_history_free(&tabs->items[index]);
 		remove_tab_slot(tabs, index);
 		if(index < tabs->active) --tabs->active;
 		return 0;
@@ -1498,6 +1693,7 @@ close_tab(nv_workspace_session_t *session, nv_session_pane_t pane,
 	tabs->items[replacement].resource = (nv_session_resource_t){};
 	nv_pane_snapshot_free(pane_snapshot(session, pane));
 	*pane_snapshot(session, pane) = next;
+	directory_history_free(&tabs->items[index]);
 	remove_tab_slot(tabs, index);
 	tabs->active = replacement > index ? index : replacement;
 	tabs->items[tabs->active].resource = next_resource;
@@ -1645,6 +1841,70 @@ out_of_memory:
 	return set_error(error, "out-of-memory", "failed to prepare file action");
 }
 
+static int
+record_current_directory_history(nv_workspace_session_t *session,
+		nv_session_pane_t pane, nv_snapshot_error_t *error)
+{
+	nv_session_tabs_t *const tabs = pane_tabs(session, pane);
+	if(tabs->count == 0U || tabs->active >= tabs->count)
+		return set_error(error, "invalid-history",
+				"directory history is unavailable");
+	return directory_history_push(&tabs->items[tabs->active],
+			pane_snapshot(session, pane)->cwd_bytes_hex, error);
+}
+
+static int
+navigate_directory_history(nv_workspace_session_t *session,
+		nv_session_pane_t pane, int delta, nv_snapshot_error_t *error)
+{
+	nv_session_tabs_t *const tabs = pane_tabs(session, pane);
+	if(tabs->count == 0U || tabs->active >= tabs->count)
+		return set_error(error, "invalid-history",
+				"directory history is unavailable");
+	nv_session_tab_t *const tab = &tabs->items[tabs->active];
+	if(tab->directory_history_count == 0U ||
+			tab->directory_history_index >= tab->directory_history_count)
+		return set_error(error, "invalid-history",
+				"directory history is invalid");
+	if(delta < 0 && tab->directory_history_index == 0U) return 0;
+	if(delta > 0 && tab->directory_history_index + 1U >=
+			tab->directory_history_count) return 0;
+	const size_t target_index = delta < 0
+		? tab->directory_history_index - 1U
+		: tab->directory_history_index + 1U;
+	char *const path = hex_decode(tab->directory_history[target_index]);
+	if(path == NULL)
+		return set_error(error, "invalid-path",
+				"directory history path is invalid");
+	const int result = replace_snapshot(session, pane_snapshot(session, pane),
+			pane, tab->id, path, error);
+	free(path);
+	if(result == 0) tab->directory_history_index = target_index;
+	return result;
+}
+
+static int
+navigate_home(nv_workspace_session_t *session, nv_session_pane_t pane,
+		nv_snapshot_error_t *error)
+{
+	char *const home = nv_session_home_directory();
+	if(home == NULL)
+		return set_error(error, "home-unavailable",
+				"home directory is unavailable");
+	nv_session_tabs_t *const tabs = pane_tabs(session, pane);
+	if(tabs->count == 0U || tabs->active >= tabs->count)
+	{
+		free(home);
+		return set_error(error, "invalid-history",
+				"directory history is unavailable");
+	}
+	const int result = replace_snapshot(session, pane_snapshot(session, pane),
+			pane, tabs->items[tabs->active].id, home, error);
+	free(home);
+	if(result != 0) return result;
+	return record_current_directory_history(session, pane, error);
+}
+
 int
 nv_workspace_session_apply(nv_workspace_session_t *session,
 		const nv_session_command_t *command, nv_snapshot_error_t *error)
@@ -1686,6 +1946,49 @@ nv_workspace_session_apply(nv_workspace_session_t *session,
 		if(command->kind == NV_SESSION_SEARCH_NEXT) *stored_direction = direction;
 		return search_snapshot(active_snapshot(session), *stored_query, direction,
 				error);
+	}
+	if(command->kind == NV_SESSION_TOGGLE_HIDDEN)
+	{
+		const nv_session_pane_t pane = command->has_pane ? command->pane :
+			session->active_pane;
+		if(!valid_pane(pane))
+			return set_error(error, "invalid-command", "invalid pane");
+		if(command->hidden_mode < NV_SESSION_HIDDEN_TOGGLE ||
+				command->hidden_mode > NV_SESSION_HIDDEN_HIDE)
+			return set_error(error, "invalid-command", "invalid hidden mode");
+		nv_pane_snapshot_t *const snapshot = pane_snapshot(session, pane);
+		const int show_hidden = command->hidden_mode == NV_SESSION_HIDDEN_TOGGLE
+			? !snapshot->show_hidden
+			: command->hidden_mode == NV_SESSION_HIDDEN_SHOW;
+		if((snapshot->show_hidden != 0) == (show_hidden != 0)) return 0;
+		char *const path = hex_decode(snapshot->cwd_bytes_hex);
+		if(path == NULL)
+			return set_error(error, "invalid-path",
+					"directory identity is invalid");
+		nv_session_tabs_t *const tabs = pane_tabs(session, pane);
+		const uint64_t tab_id = tabs->items[tabs->active].id;
+		const int result = replace_snapshot_with_show_hidden(session, snapshot,
+				pane, tab_id, path, show_hidden, error);
+		free(path);
+		return result;
+	}
+	if(command->kind == NV_SESSION_HISTORY_BACK ||
+			command->kind == NV_SESSION_HISTORY_FORWARD)
+	{
+		const nv_session_pane_t pane = command->has_pane ? command->pane :
+			session->active_pane;
+		if(!valid_pane(pane))
+			return set_error(error, "invalid-command", "invalid pane");
+		return navigate_directory_history(session, pane,
+				command->kind == NV_SESSION_HISTORY_BACK ? -1 : 1, error);
+	}
+	if(command->kind == NV_SESSION_GO_HOME)
+	{
+		const nv_session_pane_t pane = command->has_pane ? command->pane :
+			session->active_pane;
+		if(!valid_pane(pane))
+			return set_error(error, "invalid-command", "invalid pane");
+		return navigate_home(session, pane, error);
 	}
 	if(command->kind == NV_SESSION_FOCUS)
 	{
@@ -1854,6 +2157,9 @@ nv_workspace_session_apply(nv_workspace_session_t *session,
 						nv_workspace_session_active_tab_index(session,
 							session->active_pane)), path, error);
 				free(path);
+				if(result == 0)
+					return record_current_directory_history(session,
+							session->active_pane, error);
 				return result;
 			}
 		case NV_SESSION_PARENT:
@@ -1869,6 +2175,9 @@ nv_workspace_session_apply(nv_workspace_session_t *session,
 							nv_workspace_session_active_tab_index(session,
 								session->active_pane)), parent, error);
 				free(parent);
+				if(result == 0)
+					return record_current_directory_history(session,
+							session->active_pane, error);
 				return result;
 			}
 		case NV_SESSION_REFRESH:
@@ -1919,6 +2228,10 @@ nv_workspace_session_apply(nv_workspace_session_t *session,
 		case NV_SESSION_ACTIVATE_TAB:
 		case NV_SESSION_CLOSE_TAB:
 		case NV_SESSION_TAB_CYCLE:
+		case NV_SESSION_TOGGLE_HIDDEN:
+		case NV_SESSION_HISTORY_BACK:
+		case NV_SESSION_HISTORY_FORWARD:
+		case NV_SESSION_GO_HOME:
 		case NV_SESSION_PREVIEW:
 		case NV_SESSION_OPEN:
 		case NV_SESSION_CANCEL_ACTION:
@@ -1974,12 +2287,14 @@ nv_workspace_session_free(nv_workspace_session_t *session)
 	for(size_t i = 0U; i < session->left_tabs.count; ++i)
 	{
 		resource_free(&session->left_tabs.items[i].resource);
+		directory_history_free(&session->left_tabs.items[i]);
 		if(i != session->left_tabs.active)
 			nv_pane_snapshot_free(&session->left_tabs.items[i].snapshot);
 	}
 	for(size_t i = 0U; i < session->right_tabs.count; ++i)
 	{
 		resource_free(&session->right_tabs.items[i].resource);
+		directory_history_free(&session->right_tabs.items[i]);
 		if(i != session->right_tabs.active)
 			nv_pane_snapshot_free(&session->right_tabs.items[i].snapshot);
 	}

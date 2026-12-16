@@ -364,6 +364,7 @@ TEST(snapshot_record_uses_strings_for_wide_numbers)
 	assert_string_equal("name", json_object_get_string(payload, "sort_key"));
 	assert_false(json_object_get_boolean(payload, "sort_descending"));
 	assert_false(json_object_get_boolean(payload, "filter_active"));
+	assert_true(json_object_get_boolean(payload, "show_hidden"));
 
 	json_value_free(value);
 	nv_protocol_json_free(line);

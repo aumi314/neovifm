@@ -122,6 +122,28 @@ test("v3 schema exposes core-owned pane toggle and Vifm first/last movement", ()
   expect(serialized).toContain('"last"')
 })
 
+test("v3 schema exposes hidden-file, directory history, and home commands", () => {
+  const paneSnapshot = objectValue(previewSessionDefinitions.paneSnapshot)
+  expect(JSON.stringify(paneSnapshot)).toContain('"show_hidden"')
+
+  const workspace = objectValue(previewSessionDefinitions.workspaceSnapshot)
+  const workspaceParts = workspace.allOf
+  if (!Array.isArray(workspaceParts)) throw new Error("expected workspace allOf")
+  const workspacePayload = objectValue(objectValue(objectValue(workspaceParts[1]).properties).payload)
+  const workspaceProperties = objectValue(workspacePayload.properties)
+  expect(workspaceProperties.left).toEqual({ $ref: "#/$defs/paneSnapshot" })
+  expect(workspaceProperties.right).toEqual({ $ref: "#/$defs/paneSnapshot" })
+
+  const commandPayload = objectValue(previewSessionDefinitions.commandPayload)
+  const serialized = JSON.stringify(commandPayload)
+  expect(serialized).toContain('"toggle-hidden"')
+  expect(serialized).toContain('"show"')
+  expect(serialized).toContain('"hide"')
+  expect(serialized).toContain('"history-back"')
+  expect(serialized).toContain('"history-forward"')
+  expect(serialized).toContain('"go-home"')
+})
+
 test("v3 schema exposes the core-owned undo command", () => {
   const commandPayload = objectValue(previewSessionDefinitions.commandPayload)
   expect(JSON.stringify(commandPayload)).toContain('"undo"')
