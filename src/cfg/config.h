@@ -180,6 +180,16 @@ typedef enum
 }
 ExtPrompt;
 
+/* What to use as a mime-type source. */
+typedef enum
+{
+	MTS_NONE,     /* A placeholder for an unused source entry. */
+	MTS_GLIB,     /* Use Glib if compiled with support for it. */
+	MTS_LIBMAGIC, /* Use libmagic if compiled with support for it. */
+	MTS_FILE,     /* Use file if compiled with support for it. */
+}
+MimeTypeSource;
+
 /* File decoration description. */
 typedef struct
 {
@@ -232,6 +242,9 @@ typedef struct config_t
 	int wild_menu;
 	/* Whether wild menu should be a popup instead of a bar. */
 	int wild_popup;
+	/* Whether wild menu should be completing the longest prefix instead of full
+	 * matches in order. */
+	int wild_mode_longest;
 	/* Things (mainly :commands) which match this matcher are to be completed
 	 * automatically. */
 	matcher_t *wild_inc;
@@ -413,6 +426,13 @@ typedef struct config_t
 
 	/* When to open external editor instead of builtin command-line. */
 	int ext_prompt; /* Bit mask of EP_* (ExtPrompt enum). */
+
+	/* Settings related to :file menu. */
+	int hide_missing_progs; /* Don't list programs deemed to not be present. */
+
+	/* Specifies sources of mime-types and the order in which they should be
+	 * tried. */
+	MimeTypeSource mime_sources[3];
 }
 config_t;
 

@@ -86,6 +86,7 @@ static void uni_handler(const char name[], optval_t val, OPT_SCOPE scope);
 static void init_classify(optval_t *val);
 static void init_cpoptions(optval_t *val);
 static void init_dirsize(optval_t *val);
+static void init_fileoptions(optval_t *val);
 static void init_fillchars(optval_t *val);
 static void init_hloptions(optval_t *val);
 static const char * to_endpoint(int i, char buffer[]);
@@ -95,6 +96,7 @@ static void init_lsoptions(optval_t *val);
 static void init_lsview(optval_t *val);
 static void init_milleroptions(optval_t *val);
 static void init_millerview(optval_t *val);
+static void init_mimesources(optval_t *val);
 static void init_mouse(optval_t *val);
 static void init_navoptions(optval_t *val);
 static void init_previewoptions(optval_t *val);
@@ -110,6 +112,7 @@ static void init_sortorder(optval_t *val);
 static void init_tuioptions(optval_t *val);
 static void init_uioptions(optval_t *val);
 static void init_wildinc(optval_t *val);
+static void init_wildmode(optval_t *val);
 static void init_wordchars(optval_t *val);
 static void load_options_defaults(void);
 static void add_options(void);
@@ -135,6 +138,8 @@ static void dirsize_handler(OPT_OP op, optval_t val);
 static void dotdirs_handler(OPT_OP op, optval_t val);
 static void extprompt_handler(OPT_OP op, optval_t val);
 static void fastrun_handler(OPT_OP op, optval_t val);
+static void fileoptions_handler(OPT_OP op, optval_t val);
+static void load_fileoptions(void);
 static void fillchars_handler(OPT_OP op, optval_t val);
 static void load_fillchars(void);
 static void findprg_handler(OPT_OP op, optval_t val);
@@ -157,6 +162,7 @@ static void locateprg_handler(OPT_OP op, optval_t val);
 #ifndef _WIN32
 static void mediaprg_handler(OPT_OP op, optval_t val);
 #endif
+static void mimesources_handler(OPT_OP op, optval_t val);
 static void mintimeoutlen_handler(OPT_OP op, optval_t val);
 static void scroll_line_down(view_t *view);
 static void mouse_handler(OPT_OP op, optval_t val);
@@ -250,6 +256,7 @@ static void vifminfo_handler(OPT_OP op, optval_t val);
 static void vimhelp_handler(OPT_OP op, optval_t val);
 static void wildinc_handler(OPT_OP op, optval_t val);
 static void wildmenu_handler(OPT_OP op, optval_t val);
+static void wildmode_handler(OPT_OP op, optval_t val);
 static void wildstyle_handler(OPT_OP op, optval_t val);
 static void wordchars_handler(OPT_OP op, optval_t val);
 static int parse_range(const char range[], int *from, int *to);
@@ -306,6 +313,11 @@ static const char *extprompt_vals[][2] = {
 };
 ARRAY_GUARD(extprompt_vals, NUM_EXT_PROMPT);
 
+/* Possible values of 'fileoptions' option. */
+static const char *fileoptions_enum[][2] = {
+	{ "hidemissing", "Don't list handlers which aren't present" },
+};
+
 /* Possible values of 'histcursor'. */
 static const char *histcursor_vals[][2] = {
 	[BIT(CHPOS_STARTUP)] = { "startup",  "initial view loading on startup" },
@@ -324,6 +336,14 @@ static const char *lsoptions_enum[][2] = {
 	{ "columncount:", "fixed number of columns to display or 0" },
 	{ "transposed",   "fill grid by column instead of by line" },
 };
+
+/* Possible values of 'mimesources'. */
+static const char *mimesources_vals[][2] = {
+	{ "glib",     "get mime-types from Glib" },
+	{ "libmagic", "get mime-types from libmagic" },
+	{ "file",     "get mime-types from file program" },
+};
+ARRAY_GUARD(mimesources_vals, ARRAY_LEN(cfg.mime_sources));
 
 /* Possible values of 'mouse'. */
 static const char *mouse_vals[][2] = {
@@ -572,6 +592,14 @@ static const char *vifminfo_set[][2] = {
 };
 ARRAY_GUARD(vifminfo_set, NUM_VINFO);
 
+/* Possible values of 'wildmode'. */
+static const char *wildmode_vals[][2] = {
+	{ "full",    "complete each match in turn" },
+	{ "longest", "complete the shared prefix of all matches" },
+};
+/* This is backed up by a boolean option at the moment. */
+ARRAY_GUARD(wildmode_vals, 2);
+
 /* Possible values of 'wildstyle'. */
 static const char *wildstyle_vals[][2] = {
 	{ "bar",   "single-line bar" },
@@ -667,6 +695,11 @@ options[] = {
 	  OPT_BOOL, 0, NULL, &fastrun_handler, NULL,
 	  { .ref.bool_val = &cfg.fast_run },
 	},
+	{ "fileoptions", "", ":file options",
+	  OPT_STRLIST, ARRAY_LEN(fileoptions_enum), fileoptions_enum,
+	  &fileoptions_handler, NULL,
+	  { .init = &init_fileoptions },
+	},
 	{ "fillchars", "fcs", "fillers for interface parts",
 	  OPT_STRLIST, ARRAY_LEN(fillchars_enum), fillchars_enum, &fillchars_handler,
 	  NULL,
@@ -749,6 +782,11 @@ options[] = {
 	  { .ref.str_val = &cfg.media_prg },
 	},
 #endif
+	{ "mimesources", "", "where to look up mime-types",
+	  OPT_STRLIST, ARRAY_LEN(mimesources_vals), mimesources_vals,
+	  &mimesources_handler, NULL,
+	  { .init = &init_mimesources },
+	},
 	{ "mintimeoutlen", "", "delay between input polls",
 	  OPT_INT, 0, NULL, &mintimeoutlen_handler, NULL,
 	  { .ref.int_val = &cfg.min_timeout_len },
@@ -925,6 +963,11 @@ options[] = {
 	{ "wildmenu", "wmnu", "display completion matches in TUI",
 	  OPT_BOOL, 0, NULL, &wildmenu_handler, NULL,
 	  { .ref.bool_val = &cfg.wild_menu },
+	},
+	{ "wildmode", "", "how to perform completion",
+	  OPT_STRLIST, ARRAY_LEN(wildmode_vals), wildmode_vals, &wildmode_handler,
+	  NULL,
+	  { .init = &init_wildmode },
 	},
 	{ "wildstyle", "", "how to display completion matches",
 	  OPT_ENUM, ARRAY_LEN(wildstyle_vals), wildstyle_vals, &wildstyle_handler,
@@ -1186,6 +1229,19 @@ init_dirsize(optval_t *val)
 	val->enum_item = (cfg.view_dir_size == VDS_SIZE ? 0 : 1);
 }
 
+/* Initializes 'fileoptions' option. */
+static void
+init_fileoptions(optval_t *val)
+{
+	static char buf[128];
+
+	buf[0] = '\0';
+	if(cfg.hide_missing_progs)
+		snprintf(buf, sizeof(buf), "hidemissing");
+
+	val->str_val = buf;
+}
+
 /* Initializes 'fillchars' option. */
 static void
 init_fillchars(optval_t *val)
@@ -1258,6 +1314,35 @@ static void
 init_millerview(optval_t *val)
 {
 	val->bool_val = curr_view->miller_view_g;
+}
+
+/* Initializes 'mimesources' option from the global state. */
+static void
+init_mimesources(optval_t *val)
+{
+	static char buf[32];
+
+	size_t len = 0;
+	buf[0] = '\0';
+
+	unsigned int i;
+	for(i = 0; i < ARRAY_LEN(cfg.mime_sources); ++i)
+	{
+		MimeTypeSource src = cfg.mime_sources[i];
+		if(src == MTS_NONE)
+		{
+			continue;
+		}
+
+		if(len != 0)
+		{
+			(void)sstrappendch(buf, &len, sizeof(buf), ',');
+		}
+		/* `- 1` is there because MTS_NONE is the first one. */
+		(void)sstrappend(buf, &len, sizeof(buf), mimesources_vals[src - 1][0]);
+	}
+
+	val->str_val = buf;
 }
 
 /* Initializes 'mouse' option from global state. */
@@ -1420,6 +1505,13 @@ static void
 init_wildinc(optval_t *val)
 {
 	val->str_val = (char *)matcher_get_undec(cfg.wild_inc);
+}
+
+/* Composes initial value of 'wildmode' from the current configuration. */
+static void
+init_wildmode(optval_t *val)
+{
+	val->str_val = (cfg.wild_mode_longest ? "longest" : "full");
 }
 
 /* Formats 'wordchars' initial value from cfg.word_chars array. */
@@ -2188,6 +2280,58 @@ fastrun_handler(OPT_OP op, optval_t val)
 	cfg.fast_run = val.bool_val;
 }
 
+/* Handles new value for 'fileoptions' option. */
+static void
+fileoptions_handler(OPT_OP op, optval_t val)
+{
+	char *new_val = strdup(val.str_val);
+	if(new_val == NULL)
+	{
+		load_fileoptions();
+		return;
+	}
+
+	char *part = new_val, *state = NULL;
+
+	int hide_missing_progs = 0;
+
+	int error = 0;
+	while((part = split_and_get(part, ',', &state)) != NULL)
+	{
+		if(strcmp(part, "hidemissing") == 0)
+		{
+			hide_missing_progs = 1;
+		}
+		else
+		{
+			error = 1;
+			vle_tb_append_linef(vle_err, "Unknown value for 'fileoptions' option: %s",
+					part);
+			break;
+		}
+	}
+	free(new_val);
+
+	if(!error)
+	{
+		cfg.hide_missing_progs = hide_missing_progs;
+	}
+
+	/* In case of error, restore previous value, otherwise reload it anyway to
+	 * remove any duplicates. */
+	load_fileoptions();
+}
+
+/* Sets value of 'fileoptions' option by composing it from the current
+ * configuration. */
+static void
+load_fileoptions(void)
+{
+	optval_t val;
+	init_fileoptions(&val);
+	vle_opts_assign("fileoptions", val, OPT_GLOBAL);
+}
+
 /* Handles new value for 'fillchars' option. */
 static void
 fillchars_handler(OPT_OP op, optval_t val)
@@ -2525,6 +2669,84 @@ scroll_line_down(view_t *view)
 		draw_dir_list(view);
 	}
 	wresize(view->win, view->window_rows, view->window_cols);
+}
+
+/* Handles updates of the 'mimesources' option. */
+static void
+mimesources_handler(OPT_OP op, optval_t val)
+{
+	char *new_val = strdup(val.str_val);
+	if(new_val == NULL)
+	{
+		goto exit;
+	}
+
+	MimeTypeSource sources[ARRAY_LEN(cfg.mime_sources)] = { MTS_NONE };
+
+	unsigned int i = 0;
+	char *part = new_val, *state = NULL;
+	while((part = split_and_get(part, ',', &state)) != NULL)
+	{
+		if(i >= ARRAY_LEN(sources))
+		{
+			vle_tb_append_linef(vle_err,
+					"Too many values for 'mimesources' option, first extra: '%s'", part);
+			break;
+		}
+
+		if(strcmp(part, "glib") == 0)
+		{
+			sources[i++] = MTS_GLIB;
+		}
+		else if(strcmp(part, "libmagic") == 0)
+		{
+			sources[i++] = MTS_LIBMAGIC;
+		}
+		else if(strcmp(part, "file") == 0)
+		{
+			sources[i++] = MTS_FILE;
+		}
+		else
+		{
+			vle_tb_append_linef(vle_err,
+					"Unknown value for 'mimesources' option: '%s'", part);
+			break;
+		}
+	}
+	free(new_val);
+
+	if(part != NULL)
+	{
+		goto exit;
+	}
+
+	/* Deduplicate to not use the same source more than once. */
+	unsigned int j = 0;
+	for(i = 0; i < ARRAY_LEN(sources); ++i)
+	{
+		unsigned int k = 0;
+		while(k < j && sources[k] != sources[j])
+		{
+			++k;
+		}
+
+		if(k == j)
+		{
+			sources[j++] = sources[i];
+		}
+	}
+	while(j < ARRAY_LEN(sources))
+	{
+		sources[j++] = MTS_NONE;
+	}
+
+	memcpy(cfg.mime_sources, sources, sizeof(sources));
+
+exit:
+	/* In case of an error, restore the previous value, otherwise reload the
+	 * option anyway to remove any duplicates. */
+	init_mimesources(&val);
+	vle_opts_assign("mimesources", val, OPT_GLOBAL);
 }
 
 /* Handles updates of the 'mouse' option. */
@@ -4029,6 +4251,47 @@ static void
 wildmenu_handler(OPT_OP op, optval_t val)
 {
 	cfg.wild_menu = val.bool_val;
+}
+
+/* Wild menu mode, which defines how completion is done. */
+static void
+wildmode_handler(OPT_OP op, optval_t val)
+{
+	char *new_val = strdup(val.str_val);
+	if(new_val == NULL)
+	{
+		/* Not much to do.  Try recording an error and exit. */
+		vle_tb_append_line(vle_err, "Out of memory, when handling 'wildmode'.");
+		return;
+	}
+
+	int longest = 0;
+
+	char *part = new_val, *state = NULL;
+	while((part = split_and_get(part, ',', &state)) != NULL)
+	{
+		if(strcmp(part, "full") == 0)
+		{
+			longest = 0;
+		}
+		else if(strcmp(part, "longest") == 0)
+		{
+			longest = 1;
+		}
+		else
+		{
+			vle_tb_append_linef(vle_err, "Unknown value for 'wildmode' option: %s",
+					part);
+			break;
+		}
+	}
+
+	free(new_val);
+
+	if(part == NULL)
+	{
+		cfg.wild_mode_longest = longest;
+	}
 }
 
 /* Wild menu style, which defines how it's presented. */

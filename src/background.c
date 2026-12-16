@@ -797,7 +797,6 @@ background_and_capture_internal(char cmd[], int user_sh, FILE *in, FILE **out,
 {
 	const wchar_t *args[4];
 	char *cwd;
-	int code;
 	wchar_t *final_wide_cmd;
 	wchar_t *wide_sh = NULL;
 	wchar_t *wide_sh_flag;
@@ -850,7 +849,8 @@ background_and_capture_internal(char cmd[], int user_sh, FILE *in, FILE **out,
 		args[1] = NULL;
 	}
 
-	code = _wspawnvp(P_NOWAIT, wide_sh, args);
+	intptr_t result = _wspawnvp(P_NOWAIT, wide_sh, args);
+	int saved_errno = errno;
 
 	free(wide_sh_flag);
 	free(wide_sh);
@@ -858,10 +858,19 @@ background_and_capture_internal(char cmd[], int user_sh, FILE *in, FILE **out,
 
 	restore_cwd(cwd);
 
-	if(code == 0)
+	if(result == -1 && saved_errno != 0)
 	{
+		/* MAGIC: adding the call below results in this branch to not be taken.
+		 *
+		 * This happens on 32-bit Wine v10.0 but not on Windows, so not wasting more
+		 * time on figuring out why and where the bug is (likely in WoW64 of
+		 * Wine). */
+		mach_zehnder(use_cmd);
+
 		return (pid_t)-1;
 	}
+
+	CloseHandle((HANDLE)result);
 
 	if(out != NULL && (*out = _fdopen(out_pipe[0], "r")) == NULL)
 	{
@@ -924,6 +933,10 @@ bg_run_and_capture(char cmd[], int user_sh, FILE *in, FILE **out, FILE **err)
 	_dup2(in_fd, _fileno(stdin));
 	_dup2(out_fd, _fileno(stdout));
 	_dup2(err_fd, _fileno(stderr));
+
+	close(in_fd);
+	close(out_fd);
+	close(err_fd);
 
 	if(pid == (pid_t)-1)
 	{

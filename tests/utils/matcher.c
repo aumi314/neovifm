@@ -1,6 +1,5 @@
 #include <stic.h>
 
-#include <stdio.h> /* remove() */
 #include <stdlib.h> /* free() */
 #include <string.h> /* strcmp() */
 
@@ -14,8 +13,17 @@
 static void check_glob(matcher_t *m);
 static void check_fast_globs(matcher_t *m);
 static void check_regexp(matcher_t *m);
-static int has_mime_type_detection(void);
-static int has_mime_type_detection_and_symlinks(void);
+static int have_mime_type_detection_and_symlinks(void);
+
+SETUP_ONCE()
+{
+	conf_setup();
+}
+
+TEARDOWN_ONCE()
+{
+	conf_teardown();
+}
 
 TEST(empty_matcher_can_be_created)
 {
@@ -488,7 +496,7 @@ TEST(matcher_reports_case_state)
 	matcher_free(m);
 }
 
-TEST(mime_type_pattern, IF(has_mime_type_detection))
+TEST(mime_type_pattern, IF(have_mime_type_detection))
 {
 	char *error;
 	matcher_t *m;
@@ -507,7 +515,7 @@ TEST(mime_type_pattern, IF(has_mime_type_detection))
 	matcher_free(m);
 }
 
-TEST(mime_type_inclusion, IF(has_mime_type_detection))
+TEST(mime_type_inclusion, IF(have_mime_type_detection))
 {
 	char *error;
 	matcher_t *m, *m1, *m2;
@@ -529,26 +537,26 @@ TEST(mime_type_inclusion, IF(has_mime_type_detection))
 }
 
 TEST(mime_type_of_link_is_that_of_its_ultimate_target,
-		IF(has_mime_type_detection_and_symlinks))
+		IF(have_mime_type_detection_and_symlinks))
 {
 	char *error;
 	matcher_t *m;
 
-	assert_success(make_symlink(".", "link"));
-	assert_success(make_symlink("link", "link2"));
+	assert_success(make_symlink(".", SANDBOX_PATH "/link"));
+	assert_success(make_symlink("link", SANDBOX_PATH "/link2"));
 
 	char *expr = format_str("<%s>", get_mimetype(SANDBOX_PATH, 0));
 
 	assert_non_null(m = matcher_alloc(expr, 0, ME_DEF_GLOB, "", &error));
 	assert_null(error);
-	assert_true(matcher_matches(m, "link"));
-	assert_true(matcher_matches(m, "link2"));
+	assert_true(matcher_matches(m, SANDBOX_PATH "/link"));
+	assert_true(matcher_matches(m, SANDBOX_PATH "/link2"));
 	matcher_free(m);
 
 	free(expr);
 
-	assert_success(remove("link"));
-	assert_success(remove("link2"));
+	remove_file(SANDBOX_PATH "/link");
+	remove_file(SANDBOX_PATH "/link2");
 }
 
 static void
@@ -601,17 +609,9 @@ check_regexp(matcher_t *m)
 }
 
 static int
-has_mime_type_detection(void)
+have_mime_type_detection_and_symlinks(void)
 {
-	return get_mimetype(TEST_DATA_PATH "/read/dos-line-endings", 0) != NULL
-	    && strcmp(get_mimetype(TEST_DATA_PATH "/read/binary-data", 0),
-	                           "text/plain") != 0;
-}
-
-static int
-has_mime_type_detection_and_symlinks(void)
-{
-	return has_mime_type_detection()
+	return have_mime_type_detection()
 	    && symlinks_available();
 }
 

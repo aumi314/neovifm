@@ -158,7 +158,7 @@ static void add_to_trie(trie_t *trie, view_t *view, dir_entry_t *entry);
 static int is_in_trie(trie_t *trie, view_t *view, dir_entry_t *entry,
 		void **data);
 static void merge_entries(dir_entry_t *new, const dir_entry_t *prev);
-static int correct_pos(view_t *view, int pos, int dist, int closest);
+static void pick_position(int *best_pos, int *best_offset, int pos, int offset);
 static int rescue_from_empty_filelist(view_t *view);
 static void add_parent_entry(view_t *view, dir_entry_t **entries, int *count);
 static void init_dir_entry(view_t *view, dir_entry_t *entry, const char name[]);
@@ -1741,7 +1741,8 @@ populate_dir_list_internal(view_t *view, int reload)
 	}
 
 	saved_cwd = save_cwd();
-	/* this is needed for lstat() below */
+	/* This is needed because fill_dir_entry() is invoked with a file name instead
+	 * of a full path.  Worth changing? */
 	if(vifm_chdir(view->curr_dir) != 0 && !is_unc_root(view->curr_dir))
 	{
 		LOG_SERROR_MSG(errno, "Can't chdir() into \"%s\"", view->curr_dir);
@@ -2446,8 +2447,8 @@ static void
 merge_lists(view_t *view, dir_entry_t *entries, int len)
 {
 	int i;
-	int closest_dist;
 	const int prev_pos = view->list_pos;
+	const int prev_top = view->top_line;
 	trie_t *prev_names = trie_create(/*free_func=*/NULL);
 
 	for(i = 0; i < len; ++i)
@@ -2458,10 +2459,10 @@ merge_lists(view_t *view, dir_entry_t *entries, int len)
 		update_string(&entries[i].name, NULL);
 	}
 
-	closest_dist = INT_MIN;
+	int best_pos_offset = INT_MIN;
+	int best_top_offset = INT_MIN;
 	for(i = 0; i < view->list_rows; ++i)
 	{
-		int dist;
 		void *data;
 		dir_entry_t *const entry = &view->dir_entry[i];
 		if(!is_in_trie(prev_names, view, entry, &data))
@@ -2475,9 +2476,10 @@ merge_lists(view_t *view, dir_entry_t *entries, int len)
 		/* Update number of selected files (should have been zeroed beforehand). */
 		view->selected_files += (entry->selected != 0);
 
-		/* Update cursor position in a smart way. */
-		dist = (dir_entry_t *)data - entries - prev_pos;
-		closest_dist = correct_pos(view, i, dist, closest_dist);
+		/* Update top and cursor positions in a smart way. */
+		int old_i = (dir_entry_t *)data - entries;
+		pick_position(&view->list_pos, &best_pos_offset, i, old_i - prev_pos);
+		pick_position(&view->top_line, &best_top_offset, i, old_i - prev_top);
 	}
 
 	trie_free(prev_names);
@@ -2579,22 +2581,29 @@ merge_entries(dir_entry_t *new, const dir_entry_t *prev)
 	}
 }
 
-/* Corrects selected item position in the list.  Returns updated value of the
- * closest variable, which initially should be INT_MIN. */
-static int
-correct_pos(view_t *view, int pos, int dist, int closest)
+/* Determines an updated position close to the original one, looking at one
+ * candidate at a time.  *best_offset should initially be set to INT_MIN. */
+static void
+pick_position(int *best_pos, int *best_offset, int pos, int offset)
 {
-	if(dist == 0)
+	/*
+	 * Unlike `labs(offset) <= labs(*best_offset)` (`labs()` because
+	 * `abs(INT_MIN) == INT_MIN`), this gives preference to elements following the
+	 * original position over the closest element that can preceded it.
+	 *
+	 * offset == 0:     best possible match, use it (should only happen once)
+	 * best_offset < 0: pick any mathematically larger offset, allowing positive
+	 *                  ones to override any negative one
+	 * best_offset > 0: only permit smaller positive offsets, honing in on the
+	 *                  position closest to the original one
+	 */
+	if(offset == 0 ||
+			(*best_offset < 0 && offset > *best_offset) ||
+			(*best_offset > 0 && offset > 0 && offset < *best_offset))
 	{
-		closest = 0;
-		view->list_pos = pos;
+		*best_offset = offset;
+		*best_pos = pos;
 	}
-	else if((closest < 0 && dist > closest) || (closest > 0 && dist < closest))
-	{
-		closest = dist;
-		view->list_pos = pos;
-	}
-	return closest;
 }
 
 /* Performs actions needed to rescue from abnormal situation with empty
@@ -2928,28 +2937,24 @@ flist_update_cache(view_t *view, cached_entries_t *cache, const char path[])
 	{
 		fswatch_free(cache->watch);
 
+		/* It's OK if this gets set to NULL.  Not caching is better than not loading
+		 * the file list at all. */
 		cache->watch = fswatch_create(path);
-		if(cache->watch == NULL)
-		{
-			/* Reset the cache on failure to create a watcher to do not accidentally
-			 * provide incorrect data. */
-			flist_free_cache(cache);
-			return 0;
-		}
 
 		replace_string(&cache->dir, path);
 
 		update = 1;
 	}
 
-	if(poll_watcher(cache->watch, path) != FSWS_UNCHANGED || update)
+	if(cache->watch != NULL &&
+			poll_watcher(cache->watch, path) == FSWS_UNCHANGED && !update)
 	{
-		free_dir_entries(&cache->entries.entries, &cache->entries.nentries);
-		cache->entries = flist_list_in(view, path, 0, 1);
-		return 1;
+		return 0;
 	}
 
-	return 0;
+	free_dir_entries(&cache->entries.entries, &cache->entries.nentries);
+	cache->entries = flist_list_in(view, path, 0, 1);
+	return 1;
 }
 
 /* Polls file-system watcher and re-enters current working directory of the
