@@ -269,6 +269,7 @@
         { "type": "object", "required": ["action", "direction"], "properties": { "action": { "const": "search-next" }, "direction": { "enum": [-1, 1] } } },
         { "type": "object", "required": ["action"], "properties": { "action": { "const": "toggle-hidden" }, "mode": { "enum": ["toggle", "show", "hide"] }, "pane": { "enum": ["left", "right"] } } },
         { "type": "object", "required": ["action"], "properties": { "action": { "enum": ["history-back", "history-forward", "go-home"] }, "pane": { "enum": ["left", "right"] } } },
+        { "type": "object", "required": ["action", "path"], "properties": { "action": { "const": "change-dir" }, "path": { "type": "string", "minLength": 1, "maxLength": 4096 }, "pane": { "enum": ["left", "right"] } }, "$comment": "path is bounded to 4096 UTF-8 bytes and must not contain NUL" },
         { "type": "object", "required": ["action", "pane", "key"], "properties": { "action": { "const": "sort-by" }, "pane": { "enum": ["left", "right"] }, "key": { "enum": ["name", "extension", "size", "ctime", "mtime", "mode", "type", "other"] } } },
         { "type": "object", "required": ["action", "pane", "index", "toggle"], "properties": { "action": { "const": "select-entry" }, "pane": { "enum": ["left", "right"] }, "index": { "type": "integer", "minimum": 0, "maximum": 4095 }, "toggle": { "type": "boolean" } } },
         { "type": "object", "required": ["action"], "properties": { "action": { "enum": ["select-all", "clear-selection"] }, "pane": { "enum": ["left", "right"] } } },

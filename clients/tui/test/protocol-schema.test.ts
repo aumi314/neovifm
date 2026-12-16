@@ -144,6 +144,28 @@ test("v3 schema exposes hidden-file, directory history, and home commands", () =
   expect(serialized).toContain('"go-home"')
 })
 
+test("v3 schema exposes bounded change-dir navigation", () => {
+  const commandPayload = objectValue(previewSessionDefinitions.commandPayload)
+  const variants = commandPayload.oneOf
+  if (!Array.isArray(variants)) throw new Error("expected command oneOf")
+  const changeDir = variants
+    .map(objectValue)
+    .find((variant) => {
+      const properties = variant.properties
+      return typeof properties === "object" && properties !== null
+        && objectValue(objectValue(properties).action).const === "change-dir"
+    })
+  expect(changeDir).toBeDefined()
+  expect(changeDir!.required).toEqual(["action", "path"])
+  const properties = objectValue(changeDir!.properties)
+  expect(objectValue(properties.path)).toMatchObject({
+    type: "string",
+    minLength: 1,
+    maxLength: 4096,
+  })
+  expect(objectValue(properties.pane).enum).toEqual(["left", "right"])
+})
+
 test("v3 schema exposes the core-owned undo command", () => {
   const commandPayload = objectValue(previewSessionDefinitions.commandPayload)
   expect(JSON.stringify(commandPayload)).toContain('"undo"')

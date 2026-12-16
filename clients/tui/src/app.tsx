@@ -16,6 +16,7 @@ import type {
 } from "./protocol.js"
 import type { CoreActionTarget, CoreSessionCommand } from "./core-client.js"
 import { VifmKeymap, type FunctionAction } from "./keymap.js"
+import { CommandHistory, completeCommand, parseCommandLine } from "./cmdline.js"
 import { resolvePutSource, yankFromSnapshot, type YankBuffer } from "./yank.js"
 import {
   extensionGroup,
@@ -93,6 +94,7 @@ type DialogState =
     }>
   | Readonly<{ kind: "mount-ssh"; pane: PaneId }>
   | Readonly<{ kind: "search"; direction: -1 | 1 }>
+  | Readonly<{ kind: "cmdline"; value: string }>
   | Readonly<{ kind: "delete"; target: string; command: CoreSessionCommand }>
   | Readonly<{
       kind: "rename"
@@ -587,14 +589,19 @@ function Viewer(props: { readonly preview?: PreviewPayload; readonly quick?: boo
 function ActionDialog(props: {
   readonly state: DialogState
   readonly onSubmit: (value?: string) => void
+  readonly onInput: (value: string) => void
   readonly onCancel: () => void
 }) {
   return <box flexGrow={1} width="100%" flexDirection="column" justifyContent="center" alignItems="center" backgroundColor={COLORS.mantle}>
-    <box width="70%" flexDirection="column" border borderStyle="double" borderColor={props.state.kind === "delete" ? COLORS.red : COLORS.lavender} backgroundColor={COLORS.base} padding={1} title={props.state.kind === "mkdir" ? "F7 MKDIR" : props.state.kind === "mount-ssh" ? "F9 SSH" : props.state.kind === "search" ? (props.state.direction === 1 ? "/ SEARCH" : "? SEARCH") : props.state.kind === "rename" ? "cw RENAME" : "F8 DELETE"}>
+    <box width="70%" flexDirection="column" border borderStyle="double" borderColor={props.state.kind === "delete" ? COLORS.red : COLORS.lavender} backgroundColor={COLORS.base} padding={1} title={props.state.kind === "mkdir" ? "F7 MKDIR" : props.state.kind === "mount-ssh" ? "F9 SSH" : props.state.kind === "search" ? (props.state.direction === 1 ? "/ SEARCH" : "? SEARCH") : props.state.kind === "cmdline" ? ": COMMAND" : props.state.kind === "rename" ? "cw RENAME" : "F8 DELETE"}>
       {props.state.kind === "search" ? <>
         <text fg={COLORS.text}>Search name</text>
         <input id="search-input" focused placeholder="file name" maxLength={255} onSubmit={(value) => props.onSubmit(typeof value === "string" ? value : undefined)} />
         <text fg={COLORS.subtext0}>Enter searches · Esc cancels · n/N repeat</text>
+      </> : props.state.kind === "cmdline" ? <>
+        <text fg={COLORS.text}>Command</text>
+        <input id="cmdline-input" focused value={props.state.value} placeholder="cd /path, tabnew, sort size" maxLength={4096} onInput={(value) => props.onInput(value)} />
+        <text fg={COLORS.subtext0}>Enter runs · Esc cancels · Tab completes · Up/Down history</text>
       </> : props.state.kind === "mkdir" ? <>
         <text fg={COLORS.text}>Directory name</text>
         <input id="mkdir-input" focused placeholder="new-directory" maxLength={255} onSubmit={(value) => props.onSubmit(typeof value === "string" ? value : undefined)} />
@@ -1012,6 +1019,9 @@ export function App(props: AppProps) {
   const [visual, setVisual] = createSignal(false)
   let visualAnchor = -1
   const [pathMode, setPathMode] = createSignal<StatusPathMode>("absolute")
+  const cmdlineHistory = new CommandHistory()
+  let cmdlineCompletion: { prefix: string; index: number } | undefined
+  let expectedCmdlineInput: string | undefined
   let quickPreviewIdentity = ""
   let handledOpenSequence = 0
   let yankBuffer: YankBuffer | undefined
@@ -1094,6 +1104,57 @@ export function App(props: AppProps) {
     }
     if (successNotice !== undefined) setNotice(successNotice)
     return true
+  }
+  const submitMkdir = (name: string) => {
+    if (!canFileActions()) {
+      setNotice("Core file actions are unavailable")
+      return false
+    }
+    const workspace = props.workspace
+    if (workspace === undefined) {
+      setNotice("MkDir requires a workspace")
+      return false
+    }
+    const pane = workspace.active_pane
+    const snapshot = pane === "left" ? workspace.left : workspace.right
+    const context = actionContext(snapshot)
+    if (context === undefined) {
+      setNotice("MkDir requires a stable core snapshot")
+      return false
+    }
+    return sendCommand({ action: "mkdir", pane, ...context, name }, `Create ${name} requested`)
+  }
+  const submitRename = (name: string) => {
+    if (!canRename()) {
+      setNotice("Rename is unavailable")
+      return false
+    }
+    const workspace = props.workspace
+    const entry = currentEntry()
+    if (workspace === undefined || entry === undefined) {
+      setNotice("Rename requires a file")
+      return false
+    }
+    if (name === entry.name_display) return true
+    const snapshot = activeSnapshot()!
+    const context = actionContext(snapshot)
+    if (context === undefined || entry.device === undefined || entry.inode === undefined || entry.ctime_unix_ns === undefined) {
+      setNotice("Rename requires a stable core snapshot")
+      return false
+    }
+    return sendCommand({
+      action: "rename",
+      pane: workspace.active_pane,
+      ...context,
+      targets: [{
+        path_bytes_hex: entry.path_bytes_hex,
+        device: entry.device,
+        inode: entry.inode,
+        ctime_unix_ns: entry.ctime_unix_ns,
+        kind: entry.kind,
+      }],
+      name,
+    }, "Rename requested")
   }
   const activeTaskCount = () => (props.actionTasks?.filter((task) => task.state === "queued" || task.state === "running").length ?? 0) +
     (props.resourceTasks?.filter((task) => task.state === "queued" || task.state === "running").length ?? 0)
@@ -1497,6 +1558,77 @@ export function App(props: AppProps) {
     return undefined
   }
   const closeDialog = () => setDialog(undefined)
+  const openCmdline = () => {
+    cmdlineCompletion = undefined
+    expectedCmdlineInput = undefined
+    cmdlineHistory.reset("")
+    setDialog({ kind: "cmdline", value: "" })
+  }
+  const setCmdlineValue = (value: string) => {
+    expectedCmdlineInput = value
+    setDialog({ kind: "cmdline", value })
+  }
+  const updateCmdline = (value: string) => {
+    if (expectedCmdlineInput === value) {
+      expectedCmdlineInput = undefined
+    } else {
+      expectedCmdlineInput = undefined
+      cmdlineCompletion = undefined
+    }
+    setDialog({ kind: "cmdline", value })
+  }
+  const submitCmdline = (rawValue: string) => {
+    const value = rawValue.trim()
+    cmdlineCompletion = undefined
+    expectedCmdlineInput = undefined
+    cmdlineHistory.push(value)
+    closeDialog()
+    const result = parseCommandLine(value)
+    if (!result.ok) {
+      setNotice(result.error)
+      return
+    }
+    const command = result.command
+    if (command.kind === "go-home") {
+      sendCommand({ action: "go-home" })
+    } else if (command.kind === "change-dir") {
+      sendCommand({ action: "change-dir", path: command.path })
+    } else if (command.kind === "mkdir") {
+      submitMkdir(command.name)
+    } else if (command.kind === "rename") {
+      submitRename(command.name)
+    } else if (command.kind === "sort-cycle") {
+      sendCommand({ action: "sort-cycle", delta: 1 })
+    } else if (command.kind === "sort-by") {
+      const workspace = props.workspace
+      if (workspace === undefined) setNotice("Sort requires a workspace")
+      else sendCommand({ action: "sort-by", pane: workspace.active_pane, key: command.key })
+    } else if (command.kind === "new-tab") {
+      const workspace = props.workspace
+      if (workspace === undefined) setNotice("Tabs require a workspace")
+      else sendCommand({ action: "new-tab", pane: workspace.active_pane })
+    } else if (command.kind === "close-tab") {
+      const workspace = props.workspace
+      if (workspace === undefined) {
+        setNotice("Tabs require a workspace")
+      } else {
+        const pane = workspace.active_pane
+        const activeTab = (workspace[`${pane}_tabs`] ?? []).find((tab) => tab.active)
+        if (activeTab === undefined) setNotice("No active tab to close")
+        else sendCommand({ action: "close-tab", pane, tab_id: activeTab.id })
+      }
+    } else if (command.kind === "tab-cycle") {
+      sendCommand({ action: "tab-cycle", delta: command.delta })
+    } else if (command.kind === "toggle-hidden") {
+      sendCommand({ action: "toggle-hidden", mode: command.mode })
+    } else if (command.kind === "undo") {
+      sendCommand({ action: "undo" })
+    } else if (command.kind === "quit") {
+      quit()
+    } else if (command.kind === "refresh") {
+      sendCommand({ action: "refresh" })
+    }
+  }
   const submitDialog = (value?: string) => {
     const state = dialog()
     if (state?.kind === "search") {
@@ -1580,6 +1712,47 @@ export function App(props: AppProps) {
     const escape = key.name.toLowerCase() === "escape" || key.sequence === "\u001b"
     const openDialog = dialog()
     if (openDialog !== undefined) {
+      if (openDialog.kind === "cmdline") {
+        const keyName = key.name.toLowerCase()
+        if (escape) {
+          key.preventDefault()
+          key.stopPropagation()
+          cmdlineCompletion = undefined
+          expectedCmdlineInput = undefined
+          closeDialog()
+        } else if (keyName === "up" || key.sequence === "\u001b[A") {
+          key.preventDefault()
+          key.stopPropagation()
+          cmdlineCompletion = undefined
+          const previous = cmdlineHistory.previous(openDialog.value)
+          if (previous !== undefined) setCmdlineValue(previous)
+        } else if (keyName === "down" || key.sequence === "\u001b[B") {
+          key.preventDefault()
+          key.stopPropagation()
+          cmdlineCompletion = undefined
+          const next = cmdlineHistory.next()
+          if (next !== undefined) setCmdlineValue(next)
+        } else if (keyName === "tab" || key.sequence === "\t") {
+          key.preventDefault()
+          key.stopPropagation()
+          if (cmdlineCompletion === undefined) {
+            const prefix = openDialog.value
+            const completed = completeCommand(prefix, 0)
+            if (completed === undefined) return
+            cmdlineCompletion = { prefix, index: 1 }
+            setCmdlineValue(completed)
+          } else {
+            const completed = completeCommand(cmdlineCompletion.prefix, cmdlineCompletion.index)
+            cmdlineCompletion.index += 1
+            if (completed !== undefined) setCmdlineValue(completed)
+          }
+        } else if (keyName === "return" || keyName === "enter" || key.sequence === "\r" || key.sequence === "\n") {
+          key.preventDefault()
+          key.stopPropagation()
+          submitCmdline(openDialog.value)
+        }
+        return
+      }
       if (escape || (openDialog.kind === "delete" && key.name.toLowerCase() === "n")) {
         key.preventDefault()
         key.stopPropagation()
@@ -1687,6 +1860,10 @@ export function App(props: AppProps) {
       setDialog({ kind: "search", direction: result.direction })
       return
     }
+    if (result.kind === "cmdline") {
+      openCmdline()
+      return
+    }
     if (result.kind === "tab-index") {
       const workspace = props.workspace
       if (workspace === undefined || !canTabs()) {
@@ -1748,7 +1925,7 @@ export function App(props: AppProps) {
         <TaskCenter actionTasks={props.actionTasks} resourceTasks={props.resourceTasks} onClose={() => setTaskCenterOpen(false)} onCommand={sendCommand} />
       </Show>
       }>
-        {(state: () => DialogState) => <ActionDialog state={state()} onSubmit={submitDialog} onCancel={closeDialog} />}
+        {(state: () => DialogState) => <ActionDialog state={state()} onSubmit={submitDialog} onInput={updateCmdline} onCancel={closeDialog} />}
       </Show>
     }>
       <ExitDialog taskCount={activeTaskCount()} stacked={dimensions().width < 110} onWait={waitForTasks} onCancel={cancelAndQuit} onReturn={() => setExitPrompt(false)} />

@@ -25,6 +25,7 @@
 
 #include "../compat/neovifm_fs.h"
 #include "../utils/parson.h"
+#include "../utils/utf8proc.h"
 #include "session_platform.h"
 
 #define NV_SESSION_STATE_VERSION 1U
@@ -105,6 +106,11 @@ static int replace_snapshot_with_show_hidden(nv_workspace_session_t *session,
 		const char path[], int show_hidden, nv_snapshot_error_t *error);
 static char *hex_decode(const char hex[]);
 static char *parent_path(const char path[]);
+static int valid_utf8_path(const char path[]);
+static int is_absolute_path(const char path[]);
+static char *join_paths(const char base[], const char child[]);
+static char *resolve_change_dir_path(const nv_workspace_session_t *session,
+		nv_session_pane_t pane, const char path[], nv_snapshot_error_t *error);
 static int refresh_snapshot(nv_workspace_session_t *session,
 		nv_pane_snapshot_t *snapshot, nv_session_pane_t pane, uint64_t tab_id,
 		nv_snapshot_error_t *error);
@@ -765,6 +771,7 @@ replace_snapshot_with_show_hidden(nv_workspace_session_t *session,
 	}
 	const char *const remembered_path = cursor_history_lookup(
 			pane_cursor_history(session, pane), tab_id, next.cwd_bytes_hex);
+	int remembered_cursor = -1;
 	for(size_t i = 0U; i < next.entry_count; ++i)
 	{
 		for(size_t j = 0U; j < current->entry_count; ++j)
@@ -780,8 +787,9 @@ replace_snapshot_with_show_hidden(nv_workspace_session_t *session,
 			}
 		}
 		if(remembered_path != NULL && strcmp(next.entries[i].path_bytes_hex,
-				remembered_path) == 0) next.cursor = (int)i;
+				remembered_path) == 0) remembered_cursor = (int)i;
 	}
+	if(remembered_cursor >= 0) next.cursor = remembered_cursor;
 	next.show_hidden = show_hidden != 0;
 	nv_pane_snapshot_sort(&next, sort_key, sort_descending);
 	apply_show_hidden_filter(&next);
@@ -1511,6 +1519,149 @@ parent_path(const char path[])
 	return result;
 }
 
+static int
+valid_utf8_path(const char path[])
+{
+	if(path == NULL) return 0;
+	const size_t length = strlen(path);
+	if(length == 0U || length > NV_SESSION_MAX_PATH_BYTES) return 0;
+	const unsigned char *cursor = (const unsigned char *)path;
+	size_t remaining = length;
+	while(remaining != 0U)
+	{
+		utf8proc_int32_t codepoint = 0;
+		const utf8proc_ssize_t consumed = utf8proc_iterate(cursor,
+				(utf8proc_ssize_t)remaining, &codepoint);
+		if(consumed <= 0) return 0;
+		cursor += consumed;
+		remaining -= (size_t)consumed;
+	}
+	return 1;
+}
+
+static int
+is_absolute_path(const char path[])
+{
+#ifdef _WIN32
+	if(path[0] == '/' || path[0] == '\\')
+	{
+		return path[1] == '/' || path[1] == '\\';
+	}
+	return isalpha((unsigned char)path[0]) && path[1] == ':' &&
+			(path[2] == '/' || path[2] == '\\');
+#else
+	return path[0] == '/';
+#endif
+}
+
+static char *
+join_paths(const char base[], const char child[])
+{
+	const size_t base_length = strlen(base);
+	const size_t child_length = strlen(child);
+	if(child_length == 0U) return strdup(base);
+	const int separator = base_length != 0U && base[base_length - 1U] != '/'
+#ifdef _WIN32
+			&& base[base_length - 1U] != '\\'
+#endif
+			;
+	if(base_length > SIZE_MAX - child_length - (size_t)separator - 1U)
+	{
+		errno = ENOMEM;
+		return NULL;
+	}
+	char *const result = malloc(base_length + (size_t)separator + child_length +
+			1U);
+	if(result == NULL) return NULL;
+	memcpy(result, base, base_length);
+	if(separator) result[base_length] = '/';
+	memcpy(result + base_length + (size_t)separator, child, child_length + 1U);
+	return result;
+}
+
+static char *
+resolve_change_dir_path(const nv_workspace_session_t *session,
+		nv_session_pane_t pane, const char path[], nv_snapshot_error_t *error)
+{
+	if(!valid_utf8_path(path))
+	{
+		set_error(error, "invalid-path", "directory path is invalid");
+		return NULL;
+	}
+	if(path[0] == '~' && (path[1] == '\0' || path[1] == '/'))
+	{
+		char *const home = nv_session_home_directory();
+		if(home == NULL)
+		{
+			set_error(error, "home-unavailable", "home directory is unavailable");
+			return NULL;
+		}
+		char *const resolved = path[1] == '\0' ? home : join_paths(home,
+				path + 2U);
+		if(path[1] != '\0') free(home);
+		if(resolved == NULL)
+		{
+			set_error(error, "out-of-memory", "failed to resolve directory path");
+			return NULL;
+		}
+		if(strlen(resolved) > NV_SESSION_MAX_PATH_BYTES)
+		{
+			free(resolved);
+			set_error(error, "invalid-path", "directory path is too long");
+			return NULL;
+		}
+		return resolved;
+	}
+	char *resolved = NULL;
+	if(is_absolute_path(path))
+	{
+		resolved = strdup(path);
+	}
+	else
+	{
+		const nv_pane_snapshot_t *const snapshot = pane == NV_SESSION_LEFT ?
+			&session->left : &session->right;
+		char *const cwd = hex_decode(snapshot->cwd_bytes_hex);
+		if(cwd == NULL)
+		{
+			set_error(error, "invalid-path", "directory identity is invalid");
+			return NULL;
+		}
+#ifdef _WIN32
+		if((path[0] == '/' || path[0] == '\\') &&
+				(path[1] != '/' && path[1] != '\\') &&
+				isalpha((unsigned char)cwd[0]) && cwd[1] == ':')
+		{
+			const size_t length = strlen(path);
+			resolved = malloc(length + 3U);
+			if(resolved != NULL)
+			{
+				resolved[0] = cwd[0];
+				resolved[1] = ':';
+				memcpy(resolved + 2U, path, length + 1U);
+			}
+		}
+		else
+#endif
+		{
+			resolved = join_paths(cwd, path);
+		}
+		free(cwd);
+	}
+	if(resolved == NULL)
+	{
+		set_error(error, "out-of-memory", "failed to resolve directory path");
+		return NULL;
+	}
+	if(strlen(resolved) > NV_SESSION_MAX_PATH_BYTES)
+	{
+		free(resolved);
+		set_error(error, "invalid-path", "directory path is too long");
+		return NULL;
+	}
+	return resolved;
+}
+
 static const nv_pane_entry_t *
 find_entry_by_path(const nv_pane_snapshot_t *snapshot,
 		const char path_bytes_hex[])
@@ -1905,6 +2056,25 @@ navigate_home(nv_workspace_session_t *session, nv_session_pane_t pane,
 	return record_current_directory_history(session, pane, error);
 }
 
+static int
+change_directory(nv_workspace_session_t *session, nv_session_pane_t pane,
+		const char path[], nv_snapshot_error_t *error)
+{
+	if(!valid_pane(pane))
+		return set_error(error, "invalid-command", "invalid pane");
+	nv_session_tabs_t *const tabs = pane_tabs(session, pane);
+	if(tabs->count == 0U || tabs->active >= tabs->count)
+		return set_error(error, "invalid-history",
+				"directory history is unavailable");
+	char *const resolved = resolve_change_dir_path(session, pane, path, error);
+	if(resolved == NULL) return -1;
+	const int result = replace_snapshot(session, pane_snapshot(session, pane),
+			pane, tabs->items[tabs->active].id, resolved, error);
+	free(resolved);
+	if(result != 0) return result;
+	return record_current_directory_history(session, pane, error);
+}
+
 int
 nv_workspace_session_apply(nv_workspace_session_t *session,
 		const nv_session_command_t *command, nv_snapshot_error_t *error)
@@ -1989,6 +2159,14 @@ nv_workspace_session_apply(nv_workspace_session_t *session,
 		if(!valid_pane(pane))
 			return set_error(error, "invalid-command", "invalid pane");
 		return navigate_home(session, pane, error);
+	}
+	if(command->kind == NV_SESSION_CHANGE_DIR)
+	{
+		const nv_session_pane_t pane = command->has_pane ? command->pane :
+			session->active_pane;
+		if(!valid_pane(pane))
+			return set_error(error, "invalid-command", "invalid pane");
+		return change_directory(session, pane, command->change_dir_path, error);
 	}
 	if(command->kind == NV_SESSION_FOCUS)
 	{
@@ -2232,6 +2410,7 @@ nv_workspace_session_apply(nv_workspace_session_t *session,
 		case NV_SESSION_HISTORY_BACK:
 		case NV_SESSION_HISTORY_FORWARD:
 		case NV_SESSION_GO_HOME:
+		case NV_SESSION_CHANGE_DIR:
 		case NV_SESSION_PREVIEW:
 		case NV_SESSION_OPEN:
 		case NV_SESSION_CANCEL_ACTION:
@@ -2272,6 +2451,8 @@ nv_session_command_free(nv_session_command_t *command)
 		free(command->resource_remote);
 	if(command->owns_search_fields)
 		free(command->search_query);
+	if(command->owns_change_dir_path)
+		free(command->change_dir_path);
 	memset(command, 0, sizeof(*command));
 }
 

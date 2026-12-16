@@ -16,6 +16,7 @@
 
 #define NV_SESSION_MAX_NAME_BYTES 255U
 #define NV_SESSION_MAX_SEARCH_BYTES 255U
+#define NV_SESSION_MAX_PATH_BYTES 4096U
 #define NV_SESSION_MAX_ACTION_PATHS 64U
 #define NV_SESSION_MAX_TABS 8U
 #define NV_SESSION_MAX_TAB_CYCLE 999
@@ -80,6 +81,7 @@ typedef enum
 	NV_SESSION_HISTORY_BACK,
 	NV_SESSION_HISTORY_FORWARD,
 	NV_SESSION_GO_HOME,
+	NV_SESSION_CHANGE_DIR,
 } nv_session_command_kind_t;
 
 typedef struct
@@ -99,8 +101,10 @@ typedef struct
 	nv_pane_sort_key_t sort_key;
 	char name[NV_SESSION_MAX_NAME_BYTES + 1U];
 	char *search_query;
+	char *change_dir_path;
 	int search_direction;
 	int owns_search_fields;
+	int owns_change_dir_path;
 	char *action_cwd_bytes_hex;
 	uint64_t action_snapshot_revision;
 	uint64_t action_cwd_device;

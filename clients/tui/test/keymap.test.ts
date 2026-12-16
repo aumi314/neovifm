@@ -232,6 +232,14 @@ test("opens directional name search and repeats matches with n/N", () => {
   })
 })
 
+test("opens the safe command line from normal mode without swallowing pending prefixes", () => {
+  const map = new VifmKeymap()
+  expect(map.handle(key(":", { shift: true, sequence: ":" }))).toEqual({ kind: "cmdline" })
+  expect(map.handle(key("g"))).toEqual({ kind: "pending" })
+  expect(map.handle(key(":", { sequence: ":" }))).toEqual({ kind: "cmdline" })
+  expect(map.handle(key("j"))).toEqual({ kind: "command", command: { action: "move", delta: 1 } })
+})
+
 test("v/V enter visual-line by selecting the current row; v or Escape leave it", () => {
   const map = new VifmKeymap()
   expect(map.handle(key("v"))).toEqual({ kind: "visual-enter" })

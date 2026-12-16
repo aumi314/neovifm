@@ -79,6 +79,7 @@ NeoVifm 当前处于 **Workbench Alpha 0 (unreleased)**。
 ## 当前能做什么
 
 - 双 pane 导航、tab、选择、排序、隐藏文件切换（`za`/`zm`/`zo`）、每 tab 目录历史（`Ctrl+O`/`H`/`L`）、`~` 返回主目录和当前目录文件名搜索。
+- `:` 打开有界命令栏，支持 `cd`、`mkdir`、`rename`、`sort`、tab、隐藏文件、`undo`、`refresh` 和 `quit` 内置命令，不执行 shell；`cd` 支持绝对、相对和 `~` 路径，由 core 校验后保留当前 tab 的隐藏文件与排序设置。
 - `v`/`V` visual-line 扩展与收缩、`Ctrl+A` 全选、normal 模式 `Esc` 清选；退出 visual 保留选择集。
 - `yy`/`p`/`P` 提供有限的客户端 yank、复制与移动；`cw`/`cW` 支持单项改名和选择集逐项改名，`Esc` 中止剩余队列，已成功项可逐次 undo。不是完整 Vifm registers 或模板批量改名。
 - 不改变目标 pane 状态的快速预览。
@@ -103,7 +104,7 @@ TUI 由 Bun 1.3.10 编译成单文件 `neovifm[.exe]`，OpenTUI native runtime �
 
 ## 尚未完成
 
-- 完整 Vifm keymap、marks、registers、命令与搜索历史语义；visual 目前仅支持上述有界 visual-line 行为。
+- 完整 Vifm 命令语言（表达式、外部命令与脚本）、marks、registers 和搜索历史语义；`:` 目前只支持上述有界内置命令，visual 目前仅支持上述有界 visual-line 行为。
 - 文件操作与 Vifm `ops`/`background`/`undo` 的最终收口。
 - ZIP/SSH 跨平台真实挂载 E2E。
 - Kitty/Sixel 等原生图形协议、音频封面和完整媒体体验。
