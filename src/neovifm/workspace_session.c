@@ -38,6 +38,8 @@ typedef struct
 	nv_pane_sort_key_t sort_key;
 	int sort_descending;
 	int show_hidden;
+	char *filter_pattern;
+	int filter_invert;
 	int resource;
 } nv_persisted_tab_t;
 
@@ -52,6 +54,7 @@ typedef struct
 {
 	nv_persisted_tabs_t panes[2];
 	nv_session_pane_t active_pane;
+	char *marks[26];
 } nv_persisted_state_t;
 
 static int set_error(nv_snapshot_error_t *error, const char code[],
@@ -97,13 +100,15 @@ static int directory_history_init(nv_session_tab_t *tab,
 static int directory_history_push(nv_session_tab_t *tab,
 		const char directory_bytes_hex[], nv_snapshot_error_t *error);
 static int apply_show_hidden_filter(nv_pane_snapshot_t *snapshot);
+static int filter_name_matches(const char name[], const char pattern[]);
 static int replace_snapshot(nv_workspace_session_t *session,
 		nv_pane_snapshot_t *current, nv_session_pane_t pane, uint64_t tab_id,
 		const char path[],
 		nv_snapshot_error_t *error);
-static int replace_snapshot_with_show_hidden(nv_workspace_session_t *session,
+static int replace_snapshot_with_settings(nv_workspace_session_t *session,
 		nv_pane_snapshot_t *current, nv_session_pane_t pane, uint64_t tab_id,
-		const char path[], int show_hidden, nv_snapshot_error_t *error);
+		const char path[], int show_hidden, const char filter_pattern[],
+		int filter_invert, nv_snapshot_error_t *error);
 static char *hex_decode(const char hex[]);
 static char *parent_path(const char path[]);
 static int valid_utf8_path(const char path[]);
@@ -383,9 +388,133 @@ session_entry_free(nv_pane_entry_t *entry)
 }
 
 static int
+ascii_fold(int character)
+{
+	if(character >= 'A' && character <= 'Z')
+		return character - 'A' + 'a';
+	return character;
+}
+
+static int
+substring_matches_case_insensitive(const char name[], const char query[])
+{
+	for(size_t start = 0U; name[start] != '\0'; ++start)
+	{
+		size_t offset = 0U;
+		while(query[offset] != '\0' && name[start + offset] != '\0' &&
+				ascii_fold((unsigned char)name[start + offset]) ==
+					ascii_fold((unsigned char)query[offset])) ++offset;
+		if(query[offset] == '\0') return 1;
+	}
+	return 0;
+}
+
+static int
+glob_class_match(const char pattern[], size_t start, unsigned char character,
+		size_t *next)
+{
+	size_t i = start + 1U;
+	int negate = 0;
+	int matched = 0;
+	if(pattern[i] == '!' || pattern[i] == '^')
+	{
+		negate = 1;
+		++i;
+	}
+	if(pattern[i] == ']')
+	{
+		matched = ascii_fold(character) == ']';
+		++i;
+	}
+	while(pattern[i] != '\0' && pattern[i] != ']')
+	{
+		const unsigned char first = (unsigned char)pattern[i++];
+		if(pattern[i] == '-' && pattern[i + 1U] != '\0' && pattern[i + 1U] != ']')
+		{
+			++i;
+			const unsigned char last = (unsigned char)pattern[i++];
+			const int folded = ascii_fold(character);
+			matched = matched || (ascii_fold(first) <= folded &&
+					folded <= ascii_fold(last));
+		}
+		else
+		{
+			matched = matched || ascii_fold(first) ==
+				ascii_fold(character);
+		}
+	}
+	if(pattern[i] == ']') ++i;
+	*next = i - start;
+	return negate ? !matched : matched;
+}
+
+static int
+glob_matches_case_insensitive(const char pattern[], const char value[])
+{
+	size_t pattern_index = 0U;
+	size_t value_index = 0U;
+	size_t star_index = (size_t)-1;
+	size_t star_value_index = 0U;
+	while(value[value_index] != '\0')
+	{
+		if(pattern[pattern_index] == '*')
+		{
+			star_index = pattern_index++;
+			star_value_index = value_index;
+			continue;
+		}
+		size_t consumed = 1U;
+		int matched = 0;
+		if(pattern[pattern_index] == '?')
+		{
+			matched = 1;
+		}
+		else if(pattern[pattern_index] == '[')
+		{
+			matched = glob_class_match(pattern, pattern_index,
+					(unsigned char)value[value_index], &consumed);
+		}
+		else
+		{
+			matched = ascii_fold((unsigned char)pattern[pattern_index]) ==
+				ascii_fold((unsigned char)value[value_index]);
+		}
+		if(matched)
+		{
+			pattern_index += consumed;
+			++value_index;
+			continue;
+		}
+		if(star_index != (size_t)-1)
+		{
+			pattern_index = star_index + 1U;
+			value_index = ++star_value_index;
+			continue;
+		}
+		return 0;
+	}
+	while(pattern[pattern_index] == '*') ++pattern_index;
+	return pattern[pattern_index] == '\0';
+}
+
+static int
+filter_name_matches(const char name[], const char pattern[])
+{
+	if(name == NULL || pattern == NULL || pattern[0] == '\0') return 0;
+	if(strpbrk(pattern, "*?[") != NULL)
+		return glob_matches_case_insensitive(pattern, name);
+	return substring_matches_case_insensitive(name, pattern);
+}
+
+static int
 apply_show_hidden_filter(nv_pane_snapshot_t *snapshot)
 {
-	if(snapshot == NULL || snapshot->show_hidden)
+	if(snapshot == NULL) return 0;
+	const int pattern_active = snapshot->filter_pattern != NULL &&
+		snapshot->filter_pattern[0] != '\0';
+	if(!pattern_active) snapshot->filter_invert = 0;
+	snapshot->filter_active = (!snapshot->show_hidden || pattern_active) ? 1 : 0;
+	if(snapshot->show_hidden && !pattern_active)
 		return 0;
 	const int old_cursor = snapshot->cursor;
 	int cursor_kept = 0;
@@ -395,7 +524,14 @@ apply_show_hidden_filter(nv_pane_snapshot_t *snapshot)
 	for(size_t read = 0U; read < snapshot->entry_count; ++read)
 	{
 		nv_pane_entry_t *const entry = &snapshot->entries[read];
-		if(entry->hidden)
+		int omit = !snapshot->show_hidden && entry->hidden;
+		if(!omit && pattern_active)
+		{
+			const int matched = filter_name_matches(entry->name_display,
+					snapshot->filter_pattern);
+			omit = snapshot->filter_invert ? matched : !matched;
+		}
+		if(omit)
 		{
 			if(entry->selected && snapshot->selection_count > 0U)
 				--snapshot->selection_count;
@@ -435,7 +571,6 @@ apply_show_hidden_filter(nv_pane_snapshot_t *snapshot)
 			snapshot->filtered_count = NV_PANE_SNAPSHOT_MAX_ENTRIES;
 		else
 			snapshot->filtered_count += omitted;
-		snapshot->filter_active = 1;
 	}
 	return 0;
 }
@@ -577,6 +712,13 @@ nv_workspace_session_active(const nv_workspace_session_t *session)
 }
 
 const char *
+nv_workspace_session_mark_path(const nv_workspace_session_t *session, char mark)
+{
+	if(session == NULL || mark < 'a' || mark > 'z') return NULL;
+	return session->marks[mark - 'a'];
+}
+
+const char *
 nv_workspace_session_active_name(const nv_workspace_session_t *session)
 {
 	return session != NULL && session->active_pane == NV_SESSION_RIGHT ? "right" : "left";
@@ -683,10 +825,12 @@ clone_snapshot(const nv_pane_snapshot_t *source, nv_pane_snapshot_t *clone,
 	nv_pane_snapshot_t next = *source;
 	next.cwd_display = NULL;
 	next.cwd_bytes_hex = NULL;
+	next.filter_pattern = NULL;
 	next.entries = NULL;
 	next.entry_count = 0U;
 	if(clone_string(&next.cwd_display, source->cwd_display) != 0 ||
-			clone_string(&next.cwd_bytes_hex, source->cwd_bytes_hex) != 0)
+			clone_string(&next.cwd_bytes_hex, source->cwd_bytes_hex) != 0 ||
+			clone_string(&next.filter_pattern, source->filter_pattern) != 0)
 	{
 		goto failed;
 	}
@@ -736,14 +880,16 @@ replace_snapshot(nv_workspace_session_t *session, nv_pane_snapshot_t *current,
 		nv_session_pane_t pane, uint64_t tab_id, const char path[],
 		nv_snapshot_error_t *error)
 {
-	return replace_snapshot_with_show_hidden(session, current, pane, tab_id,
-			path, current->show_hidden, error);
+	return replace_snapshot_with_settings(session, current, pane, tab_id, path,
+			current->show_hidden, current->filter_pattern,
+			current->filter_invert, error);
 }
 
 static int
-replace_snapshot_with_show_hidden(nv_workspace_session_t *session,
+replace_snapshot_with_settings(nv_workspace_session_t *session,
 		nv_pane_snapshot_t *current, nv_session_pane_t pane, uint64_t tab_id,
-		const char path[], int show_hidden, nv_snapshot_error_t *error)
+		const char path[], int show_hidden, const char filter_pattern[],
+		int filter_invert, nv_snapshot_error_t *error)
 {
 	const nv_pane_sort_key_t sort_key = current->sort_key;
 	const int sort_descending = current->sort_descending;
@@ -791,6 +937,19 @@ replace_snapshot_with_show_hidden(nv_workspace_session_t *session,
 	}
 	if(remembered_cursor >= 0) next.cursor = remembered_cursor;
 	next.show_hidden = show_hidden != 0;
+	if(filter_pattern != NULL && filter_pattern[0] != '\0')
+	{
+		next.filter_pattern = strdup(filter_pattern);
+		if(next.filter_pattern == NULL)
+		{
+			free(cursor_name);
+			free(cursor_path);
+			nv_pane_snapshot_free(&next);
+			return set_error(error, "out-of-memory",
+					"failed to store filter pattern");
+		}
+		next.filter_invert = filter_invert != 0;
+	}
 	nv_pane_snapshot_sort(&next, sort_key, sort_descending);
 	apply_show_hidden_filter(&next);
 	next.snapshot_revision = session->next_snapshot_revision++;
@@ -1010,6 +1169,7 @@ persisted_tab_free(nv_persisted_tab_t *tab)
 	if(tab == NULL) return;
 	free(tab->cwd_bytes_hex);
 	free(tab->cursor_path_bytes_hex);
+	free(tab->filter_pattern);
 	*tab = (nv_persisted_tab_t){};
 }
 
@@ -1023,6 +1183,8 @@ persisted_state_free(nv_persisted_state_t *state)
 			persisted_tab_free(&state->panes[pane].items[i]);
 		state->panes[pane] = (nv_persisted_tabs_t){};
 	}
+	for(size_t i = 0U; i < 26U; ++i)
+		free(state->marks[i]);
 	*state = (nv_persisted_state_t){};
 }
 
@@ -1159,9 +1321,108 @@ parse_persisted_tabs(JSON_Object *root, const char field[],
 				return -2;
 			}
 		}
+		if(json_object_has_value(object, "filter_pattern"))
+		{
+			if(!json_object_has_value_of_type(object, "filter_pattern",
+					JSONString))
+			{
+				persisted_tab_free(tab);
+				return -1;
+			}
+			const char *const pattern = json_object_get_string(object,
+					"filter_pattern");
+			if(pattern == NULL ||
+					strlen(pattern) > NV_SESSION_MAX_FILTER_BYTES)
+			{
+				persisted_tab_free(tab);
+				return -1;
+			}
+			if(pattern[0] != '\0')
+			{
+				tab->filter_pattern = strdup(pattern);
+				if(tab->filter_pattern == NULL)
+				{
+					persisted_tab_free(tab);
+					return -2;
+				}
+			}
+		}
+		if(json_object_has_value(object, "filter_invert"))
+		{
+			if(!json_object_has_value_of_type(object, "filter_invert",
+					JSONBoolean))
+			{
+				persisted_tab_free(tab);
+				return -1;
+			}
+			tab->filter_invert = json_object_get_boolean(object,
+					"filter_invert") != 0;
+		}
+		if(tab->filter_pattern == NULL) tab->filter_invert = 0;
 		++tabs->count;
 	}
 	if(tabs->count == 0U) return -1;
+	return 0;
+}
+
+static int
+state_contains_nul_escape(const char line[])
+{
+	int in_string = 0;
+	for(size_t i = 0U; line[i] != '\0'; ++i)
+	{
+		if(!in_string)
+		{
+			if(line[i] == '"') in_string = 1;
+			continue;
+		}
+		if(line[i] == '"')
+		{
+			in_string = 0;
+			continue;
+		}
+		if(line[i] != '\\') continue;
+		if(line[i + 1U] == '\0') return 0;
+		if(line[i + 1U] == '\\')
+		{
+			++i;
+			continue;
+		}
+		if(strncmp(line + i + 1U, "u0000", 5U) == 0)
+		{
+			return 1;
+		}
+		++i;
+	}
+	return 0;
+}
+
+static int
+parse_persisted_marks(JSON_Object *root, nv_persisted_state_t *state)
+{
+	JSON_Value *const value = json_object_get_value(root, "marks");
+	if(value == NULL) return 0;
+	if(json_value_get_type(value) != JSONArray) return -1;
+	JSON_Array *const array = json_value_get_array(value);
+	const size_t count = json_array_get_count(array);
+	if(count > 26U) return -1;
+	for(size_t i = 0U; i < count; ++i)
+	{
+		JSON_Object *const object = json_array_get_object(array, i);
+		if(object == NULL) return -1;
+		const char *const mark = json_object_get_string(object, "mark");
+		const char *const path = json_object_get_string(object, "path");
+		if(mark == NULL || mark[0] < 'a' || mark[0] > 'z' ||
+				mark[1] != '\0' || !valid_utf8_path(path))
+		{
+			return -1;
+		}
+		const size_t slot = (size_t)(mark[0] - 'a');
+		if(state->marks[slot] != NULL) return -1;
+		char *const copy = strdup(path);
+		if(copy == NULL) return -2;
+		state->marks[slot] = copy;
+	}
 	return 0;
 }
 
@@ -1197,6 +1458,11 @@ parse_persisted_state(const char path[], nv_persisted_state_t *state)
 		return 1;
 	}
 	contents[length] = '\0';
+	if(state_contains_nul_escape(contents))
+	{
+		free(contents);
+		return 1;
+	}
 	JSON_Value *const value = json_parse_string(contents);
 	free(contents);
 	JSON_Object *const root = value == NULL ? NULL : json_value_get_object(value);
@@ -1221,6 +1487,12 @@ parse_persisted_state(const char path[], nv_persisted_state_t *state)
 	{
 		json_value_free(value);
 		return left_result == -2 || right_result == -2 ? -1 : 1;
+	}
+	const int marks_result = parse_persisted_marks(root, state);
+	if(marks_result != 0)
+	{
+		json_value_free(value);
+		return marks_result == -2 ? -1 : 1;
 	}
 	for(size_t pane = 0U; pane < 2U; ++pane)
 	{
@@ -1286,8 +1558,9 @@ restore_persisted_tab(nv_workspace_session_t *session, nv_session_pane_t pane,
 		return set_error(error, "invalid-path",
 				"persisted directory identity is invalid");
 	}
-	if(replace_snapshot_with_show_hidden(session, snapshot, pane, id, path,
-			stored->show_hidden, error) != 0)
+	if(replace_snapshot_with_settings(session, snapshot, pane, id, path,
+			stored->show_hidden, stored->filter_pattern,
+			stored->filter_invert, error) != 0)
 	{
 		free(path);
 		return -1;
@@ -1373,6 +1646,12 @@ nv_workspace_session_save_state(const nv_workspace_session_t *session,
 							snapshot->sort_descending) != JSONSuccess ||
 						json_object_set_boolean(tab, "show_hidden",
 							snapshot->show_hidden != 0) != JSONSuccess ||
+						(snapshot->filter_pattern != NULL &&
+						 snapshot->filter_pattern[0] != '\0' &&
+						 (json_object_set_string(tab, "filter_pattern",
+								snapshot->filter_pattern) != JSONSuccess ||
+						  json_object_set_boolean(tab, "filter_invert",
+								snapshot->filter_invert != 0) != JSONSuccess)) ||
 						(cursor != NULL && json_object_set_string(tab,
 							"cursor_path_bytes_hex", cursor) != JSONSuccess))) ||
 					json_array_append_value(array, tab_value) != JSONSuccess)
@@ -1389,6 +1668,37 @@ nv_workspace_session_save_state(const nv_workspace_session_t *session,
 			if(json_value_get_parent(array_value) == NULL) json_value_free(array_value);
 			goto failed;
 		}
+	}
+	JSON_Value *const marks_value = json_value_init_array();
+	if(marks_value == NULL) goto failed;
+	JSON_Array *const marks = json_value_get_array(marks_value);
+	for(char mark = 'a'; mark <= 'z'; ++mark)
+	{
+		const char *const path = session->marks[mark - 'a'];
+		if(path == NULL) continue;
+		JSON_Value *const mark_value = json_value_init_object();
+		if(mark_value == NULL)
+		{
+			json_value_free(marks_value);
+			goto failed;
+		}
+		JSON_Object *const mark_object = json_value_get_object(mark_value);
+		const char mark_name[2] = { mark, '\0' };
+		if(json_object_set_string(mark_object, "mark", mark_name) != JSONSuccess ||
+				json_object_set_string(mark_object, "path", path) != JSONSuccess ||
+				json_array_append_value(marks, mark_value) != JSONSuccess)
+		{
+			if(json_value_get_parent(mark_value) == NULL)
+				json_value_free(mark_value);
+			json_value_free(marks_value);
+			goto failed;
+		}
+	}
+	if(json_object_set_value(root, "marks", marks_value) != JSONSuccess)
+	{
+		if(json_value_get_parent(marks_value) == NULL)
+			json_value_free(marks_value);
+		goto failed;
 	}
 	if(json_serialization_size_pretty(root_value) == 0U ||
 			json_serialization_size_pretty(root_value) - 1U > NV_SESSION_STATE_MAX_BYTES)
@@ -1443,6 +1753,19 @@ nv_workspace_session_load_state(nv_workspace_session_t *session,
 		persisted_state_free(&stored);
 		nv_snapshot_error_free(error);
 		return 1;
+	}
+	for(char mark = 'a'; mark <= 'z'; ++mark)
+	{
+		const char *const path = stored.marks[mark - 'a'];
+		if(path == NULL) continue;
+		next.marks[mark - 'a'] = strdup(path);
+		if(next.marks[mark - 'a'] == NULL)
+		{
+			set_error(error, "out-of-memory", "failed to restore mark");
+			nv_workspace_session_free(&next);
+			persisted_state_free(&stored);
+			return 1;
+		}
 	}
 	next.active_pane = stored.active_pane;
 	nv_workspace_session_free(session);
@@ -2137,10 +2460,90 @@ nv_workspace_session_apply(nv_workspace_session_t *session,
 					"directory identity is invalid");
 		nv_session_tabs_t *const tabs = pane_tabs(session, pane);
 		const uint64_t tab_id = tabs->items[tabs->active].id;
-		const int result = replace_snapshot_with_show_hidden(session, snapshot,
-				pane, tab_id, path, show_hidden, error);
+		const int result = replace_snapshot_with_settings(session, snapshot,
+				pane, tab_id, path, show_hidden, snapshot->filter_pattern,
+				snapshot->filter_invert, error);
 		free(path);
 		return result;
+	}
+	if(command->kind == NV_SESSION_SET_FILTER)
+	{
+		const nv_session_pane_t pane = command->has_pane ? command->pane :
+			session->active_pane;
+		if(!valid_pane(pane))
+			return set_error(error, "invalid-command", "invalid pane");
+		if(command->filter_pattern == NULL ||
+				strlen(command->filter_pattern) > NV_SESSION_MAX_FILTER_BYTES ||
+				(command->filter_invert != 0 && command->filter_invert != 1))
+		{
+			return set_error(error, "invalid-filter", "filter pattern is invalid");
+		}
+		const char *const pattern = command->filter_pattern[0] == '\0' ? NULL :
+			command->filter_pattern;
+		const int filter_invert = pattern == NULL ? 0 :
+			(command->filter_invert != 0);
+		nv_pane_snapshot_t *const snapshot = pane_snapshot(session, pane);
+		const char *const current_pattern = snapshot->filter_pattern == NULL ? "" :
+			snapshot->filter_pattern;
+		const char *const next_pattern = pattern == NULL ? "" : pattern;
+		if(strcmp(current_pattern, next_pattern) == 0 &&
+				(next_pattern[0] == '\0' ||
+				 snapshot->filter_invert == filter_invert))
+		{
+			return 0;
+		}
+		char *const path = hex_decode(snapshot->cwd_bytes_hex);
+		if(path == NULL)
+			return set_error(error, "invalid-path",
+					"directory identity is invalid");
+		nv_session_tabs_t *const tabs = pane_tabs(session, pane);
+		const uint64_t tab_id = tabs->items[tabs->active].id;
+		const int result = replace_snapshot_with_settings(session, snapshot,
+				pane, tab_id, path, snapshot->show_hidden, pattern,
+				filter_invert, error);
+		free(path);
+		return result;
+	}
+	if(command->kind == NV_SESSION_SET_MARK ||
+			command->kind == NV_SESSION_JUMP_MARK ||
+			command->kind == NV_SESSION_DELETE_MARK)
+	{
+		if(command->mark < 'a' || command->mark > 'z')
+			return set_error(error, "invalid-mark", "mark must be a-z");
+		const size_t slot = (size_t)(command->mark - 'a');
+		if(command->kind == NV_SESSION_DELETE_MARK)
+		{
+			free(session->marks[slot]);
+			session->marks[slot] = NULL;
+			return 0;
+		}
+		const nv_session_pane_t pane = command->has_pane ? command->pane :
+			session->active_pane;
+		if(!valid_pane(pane))
+			return set_error(error, "invalid-command", "invalid pane");
+		if(command->kind == NV_SESSION_SET_MARK)
+		{
+			char *const path = hex_decode(pane_snapshot(session, pane)->
+					cwd_bytes_hex);
+			if(path == NULL || !valid_utf8_path(path))
+			{
+				free(path);
+				return set_error(error, "invalid-path",
+						"directory identity is invalid");
+			}
+			char *const copy = strdup(path);
+			free(path);
+			if(copy == NULL)
+				return set_error(error, "out-of-memory",
+						"failed to store mark");
+			free(session->marks[slot]);
+			session->marks[slot] = copy;
+			return 0;
+		}
+		const char *const path = session->marks[slot];
+		if(path == NULL)
+			return set_error(error, "mark-not-set", "mark is not set");
+		return change_directory(session, pane, path, error);
 	}
 	if(command->kind == NV_SESSION_HISTORY_BACK ||
 			command->kind == NV_SESSION_HISTORY_FORWARD)
@@ -2411,6 +2814,10 @@ nv_workspace_session_apply(nv_workspace_session_t *session,
 		case NV_SESSION_HISTORY_FORWARD:
 		case NV_SESSION_GO_HOME:
 		case NV_SESSION_CHANGE_DIR:
+		case NV_SESSION_SET_FILTER:
+		case NV_SESSION_SET_MARK:
+		case NV_SESSION_JUMP_MARK:
+		case NV_SESSION_DELETE_MARK:
 		case NV_SESSION_PREVIEW:
 		case NV_SESSION_OPEN:
 		case NV_SESSION_CANCEL_ACTION:
@@ -2453,6 +2860,8 @@ nv_session_command_free(nv_session_command_t *command)
 		free(command->search_query);
 	if(command->owns_change_dir_path)
 		free(command->change_dir_path);
+	if(command->owns_filter_fields)
+		free(command->filter_pattern);
 	memset(command, 0, sizeof(*command));
 }
 
@@ -2483,5 +2892,7 @@ nv_workspace_session_free(nv_workspace_session_t *session)
 	cursor_history_free(&session->right_cursor_history);
 	free(session->left_search_query);
 	free(session->right_search_query);
+	for(size_t i = 0U; i < 26U; ++i)
+		free(session->marks[i]);
 	memset(session, 0, sizeof(*session));
 }

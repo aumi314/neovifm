@@ -221,6 +221,45 @@ test("maps Vifm cw/cW rename prefixes", () => {
   expect(map.handle(key("j"))).toEqual({ kind: "command", command: { action: "move", delta: 1 } })
 })
 
+test("maps = to a prefilled filter command line and zf to clearing filters", () => {
+  const map = new VifmKeymap()
+  expect(map.handle(key("="))).toEqual({ kind: "cmdline", value: "filter " })
+  expect(map.handle(key("equal", { sequence: "=" }))).toEqual({ kind: "cmdline", value: "filter " })
+  expect(map.handle(key(":"))).toEqual({ kind: "cmdline" })
+  expect(map.handle(key("z"))).toEqual({ kind: "pending" })
+  expect(map.handle(key("f"))).toEqual({
+    kind: "command",
+    command: { action: "set-filter", pattern: "" },
+  })
+})
+
+test("maps named mark prefixes and rejects invalid second keys cleanly", () => {
+  const map = new VifmKeymap()
+  expect(map.handle(key("m"))).toEqual({ kind: "pending" })
+  expect(map.handle(key("a"))).toEqual({
+    kind: "command",
+    command: { action: "set-mark", mark: "a" },
+  })
+  expect(map.handle(key("m"))).toEqual({ kind: "pending" })
+  expect(map.handle(key("1"))).toEqual({ kind: "unhandled" })
+  expect(map.handle(key("j"))).toEqual({
+    kind: "command",
+    command: { action: "move", delta: 1 },
+  })
+  expect(map.handle(key("'"))).toEqual({ kind: "pending" })
+  expect(map.handle(key("b"))).toEqual({
+    kind: "command",
+    command: { action: "jump-mark", mark: "b" },
+  })
+  expect(map.handle(key("'"))).toEqual({ kind: "pending" })
+  expect(map.handle(key("escape"))).toEqual({ kind: "unhandled" })
+  expect(map.handle(key("apostrophe", { sequence: "'" }))).toEqual({ kind: "pending" })
+  expect(map.handle(key("z"))).toEqual({
+    kind: "command",
+    command: { action: "jump-mark", mark: "z" },
+  })
+})
+
 test("routes Vifm u through the core-owned undo command", () => {
   const map = new VifmKeymap()
   expect(map.handle(key("u"))).toEqual({ kind: "command", command: { action: "undo" } })

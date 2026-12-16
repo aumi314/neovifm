@@ -185,6 +185,80 @@ test("completes command names and cycles through tab commands", () => {
   expect(completeCommand("cd /tmp", 0)).toBeUndefined()
 })
 
+test("parses filter commands and rejects invalid patterns", () => {
+  expect(parseCommandLine(":filter")).toEqual({
+    ok: true,
+    command: { kind: "set-filter", pattern: "", invert: false },
+  })
+  expect(parseCommandLine(":filter *.txt")).toEqual({
+    ok: true,
+    command: { kind: "set-filter", pattern: "*.txt", invert: false },
+  })
+  expect(parseCommandLine(":filter! node_modules")).toEqual({
+    ok: true,
+    command: { kind: "set-filter", pattern: "node_modules", invert: true },
+  })
+  expect(parseCommandLine(":unfilter")).toEqual({
+    ok: true,
+    command: { kind: "set-filter", pattern: "", invert: false },
+  })
+
+  for (const input of [
+    ":filter!",
+    ":unfilter extra",
+    `:filter ${"a".repeat(256)}`,
+    ":filter bad\0pattern",
+    ":filter bad\npattern",
+  ]) {
+    const result = parseCommandLine(input)
+    expect(result.ok).toBe(false)
+    if (!result.ok) expect(result.error.length).toBeGreaterThan(0)
+  }
+})
+
+test("parses mark, marks, and delmarks commands", () => {
+  expect(parseCommandLine(":mark a")).toEqual({
+    ok: true,
+    command: { kind: "set-mark", mark: "a" },
+  })
+  expect(parseCommandLine(":delmarks abc")).toEqual({
+    ok: true,
+    command: { kind: "delete-marks", marks: ["a", "b", "c"] },
+  })
+  expect(parseCommandLine(":delmarks a c a")).toEqual({
+    ok: true,
+    command: { kind: "delete-marks", marks: ["a", "c"] },
+  })
+  expect(parseCommandLine(":marks")).toEqual({
+    ok: true,
+    command: { kind: "show-marks" },
+  })
+
+  for (const input of [
+    ":mark",
+    ":mark A",
+    ":mark ab",
+    ":delmarks",
+    ":delmarks 1",
+    ":delmarks a@",
+    ":marks extra",
+  ]) {
+    const result = parseCommandLine(input)
+    expect(result.ok).toBe(false)
+    if (!result.ok) expect(result.error.length).toBeGreaterThan(0)
+  }
+})
+
+test("completes filter and mark commands", () => {
+  expect(completeCommand("fil", 0)).toBe("filter")
+  expect(completeCommand("filter", 0)).toBe("filter")
+  expect(completeCommand("filter", 1)).toBe("filter!")
+  expect(completeCommand("unf", 0)).toBe("unfilter")
+  expect(completeCommand("mark", 0)).toBe("mark")
+  expect(completeCommand("mark", 1)).toBe("marks")
+  expect(completeCommand("delm", 0)).toBe("delmarks")
+})
+
 test("keeps bounded history and navigates drafts with previous and next", () => {
   const history = new CommandHistory()
   for (let i = 0; i < CMDLINE_HISTORY_LIMIT + 3; i++) {

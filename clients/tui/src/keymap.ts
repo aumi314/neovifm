@@ -14,7 +14,7 @@ export type KeymapResult =
   | Readonly<{ kind: "command"; command: CoreSessionCommand }>
   | Readonly<{ kind: "tab-index"; index: number }>
   | Readonly<{ kind: "search"; direction: -1 | 1 }>
-  | Readonly<{ kind: "cmdline" }>
+  | Readonly<{ kind: "cmdline"; value?: string }>
   | Readonly<{ kind: "cancel" }>
   | Readonly<{ kind: "function"; action: FunctionAction }>
   | Readonly<{ kind: "visual-enter" }>
@@ -23,7 +23,7 @@ export type KeymapResult =
   | Readonly<{ kind: "pending" }>
   | Readonly<{ kind: "unhandled" }>
 
-type Prefix = "g" | "q" | "z" | "ctrl-w" | "shift-z" | "d" | "y" | "c"
+type Prefix = "g" | "q" | "z" | "ctrl-w" | "shift-z" | "d" | "y" | "c" | "m" | "'"
 
 const command = (value: CoreSessionCommand): KeymapResult => ({ kind: "command", command: value })
 
@@ -55,6 +55,11 @@ export class VifmKeymap {
       this.#prefix = undefined
       this.#count = undefined
       return { kind: "cmdline" }
+    }
+    if (!key.ctrl && !key.meta && (name === "=" || name === "equal" || key.sequence === "=")) {
+      this.#prefix = undefined
+      this.#count = undefined
+      return { kind: "cmdline", value: "filter " }
     }
     const prefix = this.#prefix
     this.#prefix = undefined
@@ -90,6 +95,21 @@ export class VifmKeymap {
       if (name === "a") return command({ action: "toggle-hidden", mode: "toggle" })
       if (name === "m") return command({ action: "toggle-hidden", mode: "hide" })
       if (name === "o") return command({ action: "toggle-hidden", mode: "show" })
+      if (name === "f") return command({ action: "set-filter", pattern: "" })
+      return { kind: "unhandled" }
+    }
+
+    if (prefix === "m") {
+      this.#count = undefined
+      if (key.ctrl || key.meta || key.shift) return { kind: "unhandled" }
+      if (/^[a-z]$/.test(name)) return command({ action: "set-mark", mark: name })
+      return { kind: "unhandled" }
+    }
+
+    if (prefix === "'") {
+      this.#count = undefined
+      if (key.ctrl || key.meta || key.shift) return { kind: "unhandled" }
+      if (/^[a-z]$/.test(name)) return command({ action: "jump-mark", mark: name })
       return { kind: "unhandled" }
     }
 
@@ -210,6 +230,14 @@ export class VifmKeymap {
     }
     if (name === "z") {
       this.#prefix = "z"
+      return { kind: "pending" }
+    }
+    if (name === "m") {
+      this.#prefix = "m"
+      return { kind: "pending" }
+    }
+    if (name === "'" || name === "apostrophe" || key.sequence === "'") {
+      this.#prefix = "'"
       return { kind: "pending" }
     }
     if (name === "h" || name === "backspace") return command({ action: "parent" })

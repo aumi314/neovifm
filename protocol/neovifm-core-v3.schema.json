@@ -37,8 +37,11 @@
         {
           "type": "object",
           "properties": {
-            "show_hidden": { "type": "boolean" }
-          }
+            "show_hidden": { "type": "boolean" },
+            "filter_pattern": { "type": "string", "minLength": 1, "maxLength": 255 },
+            "filter_invert": { "type": "boolean" }
+          },
+          "$comment": "filter_pattern is bounded to 255 UTF-8 bytes and must not contain NUL in the core implementation"
         }
       ]
     },
@@ -58,12 +61,26 @@
                 "left": { "$ref": "#/$defs/paneSnapshot" },
                 "right": { "$ref": "#/$defs/paneSnapshot" },
                 "left_tabs": { "$ref": "#/$defs/paneTabs" },
-                "right_tabs": { "$ref": "#/$defs/paneTabs" }
+                "right_tabs": { "$ref": "#/$defs/paneTabs" },
+                "marks": {
+                  "type": "array",
+                  "maxItems": 26,
+                  "items": { "$ref": "#/$defs/markEntry" },
+                  "$comment": "mark values are unique lowercase letters a-z"
+                }
               }
             }
           }
         }
       ]
+    },
+    "markEntry": {
+      "type": "object",
+      "required": ["mark", "path_display"],
+      "properties": {
+        "mark": { "type": "string", "pattern": "^[a-z]$" },
+        "path_display": { "type": "string", "minLength": 1, "maxLength": 16384 }
+      }
     },
     "taskPayload": {
       "type": "object",
@@ -270,6 +287,9 @@
         { "type": "object", "required": ["action"], "properties": { "action": { "const": "toggle-hidden" }, "mode": { "enum": ["toggle", "show", "hide"] }, "pane": { "enum": ["left", "right"] } } },
         { "type": "object", "required": ["action"], "properties": { "action": { "enum": ["history-back", "history-forward", "go-home"] }, "pane": { "enum": ["left", "right"] } } },
         { "type": "object", "required": ["action", "path"], "properties": { "action": { "const": "change-dir" }, "path": { "type": "string", "minLength": 1, "maxLength": 4096 }, "pane": { "enum": ["left", "right"] } }, "$comment": "path is bounded to 4096 UTF-8 bytes and must not contain NUL" },
+        { "type": "object", "required": ["action", "pattern"], "properties": { "action": { "const": "set-filter" }, "pattern": { "type": "string", "maxLength": 255 }, "invert": { "type": "boolean" }, "pane": { "enum": ["left", "right"] } }, "$comment": "pattern is bounded to 255 UTF-8 bytes and must not contain NUL; an empty string clears the filter" },
+        { "type": "object", "required": ["action", "mark"], "properties": { "action": { "enum": ["set-mark", "jump-mark"] }, "mark": { "type": "string", "pattern": "^[a-z]$" }, "pane": { "enum": ["left", "right"] } } },
+        { "type": "object", "required": ["action", "mark"], "properties": { "action": { "const": "delete-mark" }, "mark": { "type": "string", "pattern": "^[a-z]$" } } },
         { "type": "object", "required": ["action", "pane", "key"], "properties": { "action": { "const": "sort-by" }, "pane": { "enum": ["left", "right"] }, "key": { "enum": ["name", "extension", "size", "ctime", "mtime", "mode", "type", "other"] } } },
         { "type": "object", "required": ["action", "pane", "index", "toggle"], "properties": { "action": { "const": "select-entry" }, "pane": { "enum": ["left", "right"] }, "index": { "type": "integer", "minimum": 0, "maximum": 4095 }, "toggle": { "type": "boolean" } } },
         { "type": "object", "required": ["action"], "properties": { "action": { "enum": ["select-all", "clear-selection"] }, "pane": { "enum": ["left", "right"] } } },

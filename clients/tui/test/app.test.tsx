@@ -1847,6 +1847,116 @@ test("maps :q and :quit to the guarded quit path", async () => {
   expect(cancelled).toBe(1)
 })
 
+test("opens the filter prompt with = and clears filters with zf", async () => {
+  const sent: unknown[] = []
+  setup = await testRender(() => <App workspace={workspace} onCommand={(command) => { sent.push(command) }} />, { width: 100, height: 20 })
+  await setup.renderOnce()
+
+  setup.mockInput.pressKey("=")
+  await setup.renderOnce()
+  const frame = setup.captureCharFrame()
+  expect(frame).toContain(": COMMAND")
+  expect(frame).toContain("filter ")
+  await setup.mockInput.typeText("*.txt")
+  setup.mockInput.pressEnter()
+  await setup.renderOnce()
+  expect(sent.at(-1)).toEqual({ action: "set-filter", pattern: "*.txt", invert: false })
+
+  setup.mockInput.pressKey("z")
+  setup.mockInput.pressKey("f")
+  await setup.renderOnce()
+  expect(sent.at(-1)).toEqual({ action: "set-filter", pattern: "" })
+})
+
+test("routes filter and mark commands, key prefixes, and :marks summaries", async () => {
+  const sent: unknown[] = []
+  const withMarks: WorkspaceSnapshotPayload = {
+    ...workspace,
+    marks: [
+      { mark: "a", path_display: "/tmp" },
+      { mark: "b", path_display: "/var" },
+    ],
+  }
+  setup = await testRender(() => <App workspace={withMarks} onCommand={(command) => { sent.push(command) }} />, { width: 140, height: 20 })
+  await setup.renderOnce()
+  const run = async (line: string) => {
+    setup!.mockInput.pressKey(":")
+    await setup!.renderOnce()
+    await setup!.mockInput.typeText(line)
+    setup!.mockInput.pressEnter()
+    await setup!.renderOnce()
+  }
+
+  await run("filter *.txt")
+  expect(sent.at(-1)).toEqual({ action: "set-filter", pattern: "*.txt", invert: false })
+  await run("filter! *.log")
+  expect(sent.at(-1)).toEqual({ action: "set-filter", pattern: "*.log", invert: true })
+  await run("unfilter")
+  expect(sent.at(-1)).toEqual({ action: "set-filter", pattern: "", invert: false })
+  await run("filter")
+  expect(sent.at(-1)).toEqual({ action: "set-filter", pattern: "", invert: false })
+
+  await run("mark b")
+  expect(sent.at(-1)).toEqual({ action: "set-mark", mark: "b" })
+  await run("delmarks ab")
+  expect(sent.slice(-2)).toEqual([
+    { action: "delete-mark", mark: "a" },
+    { action: "delete-mark", mark: "b" },
+  ])
+  await run("marks")
+  expect(setup.captureCharFrame()).toContain("Marks: a /tmp · b /var")
+
+  setup.mockInput.pressKey("m")
+  setup.mockInput.pressKey("c")
+  await setup.renderOnce()
+  expect(sent.at(-1)).toEqual({ action: "set-mark", mark: "c" })
+  setup.mockInput.pressKey("'")
+  setup.mockInput.pressKey("a")
+  await setup.renderOnce()
+  expect(sent.at(-1)).toEqual({ action: "jump-mark", mark: "a" })
+
+  setup.renderer.destroy()
+  setup = await testRender(() => <App workspace={workspace} onCommand={(command) => { sent.push(command) }} />, { width: 140, height: 20 })
+  await setup.renderOnce()
+  await run("marks")
+  expect(setup.captureCharFrame()).toContain("No marks")
+})
+
+test("shows active filename filters in the items indicator", async () => {
+  const [current, setCurrent] = createSignal<WorkspaceSnapshotPayload>(workspace)
+  setup = await testRender(() => <App workspace={current()} />, { width: 120, height: 20 })
+  await setup.renderOnce()
+  expect(setup.captureCharFrame()).not.toContain("(filter")
+
+  setCurrent({
+    ...workspace,
+    left: { ...workspace.left, filter_pattern: "*.txt", filter_invert: false, filter_active: true },
+  })
+  await setup.renderOnce()
+  expect(setup.captureCharFrame()).toContain("1 items (filter)")
+
+  setCurrent({
+    ...workspace,
+    left: { ...workspace.left, filter_pattern: "*.log", filter_invert: true, filter_active: true },
+  })
+  await setup.renderOnce()
+  expect(setup.captureCharFrame()).toContain("1 items (filter!)")
+
+  setCurrent({
+    ...workspace,
+    left: {
+      ...workspace.left,
+      show_hidden: false,
+      filtered_count: 2,
+      filter_pattern: "*.txt",
+      filter_invert: false,
+      filter_active: true,
+    },
+  })
+  await setup.renderOnce()
+  expect(setup.captureCharFrame()).toContain("1 items (filter, hidden)")
+})
+
 test("opens the help overlay with F1, scrolls it, and closes it without leaking keys", async () => {
   const sent: unknown[] = []
   let cancelled = 0

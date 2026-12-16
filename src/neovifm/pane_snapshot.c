@@ -917,6 +917,7 @@ nv_pane_snapshot_free(nv_pane_snapshot_t *snapshot)
 	free(snapshot->entries);
 	free(snapshot->cwd_display);
 	free(snapshot->cwd_bytes_hex);
+	free(snapshot->filter_pattern);
 	memset(snapshot, 0, sizeof(*snapshot));
 }
 
