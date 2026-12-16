@@ -81,8 +81,12 @@ void create_executable(const char path[]);
 void make_file(const char path[], const char contents[]);
 
 /* Makes a symbolic link.  Returns zero on success, otherwise non-zero is
- * returned.  */
+ * returned. */
 int make_symlink(const char target[], const char linkpath[]);
+
+/* Makes a named pipe.  Returns zero on success, otherwise non-zero is
+ * returned. */
+int make_fifo(const char path[], int mode);
 
 /* Removes empty directory at specified path. */
 void remove_dir(const char path[]);
@@ -135,6 +139,14 @@ int regular_unix_user(void);
 /* Whether cat program is available somewhere in the $PATH.  Returns non-zero if
  * so, otherwise zero is returned. */
 int have_cat(void);
+
+/* Whether there is some source of mime-types that behaves in a sensible way.
+ * Depends on conf_setup() being called beforehand, asserts if it doesn't look
+ * like it. */
+int have_mime_type_detection(void);
+
+/* The inverse of have_mime_type_detection(). */
+int no_mime_type_detection(void);
 
 struct matcher_t;
 

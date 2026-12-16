@@ -588,7 +588,7 @@ read_legacy_info_file(const char info_file[])
 		}
 		else if(type == LINE_TYPE_REG)
 		{
-			char *pos = strchr(valid_registers, line_val[0]);
+			const char *pos = strchr(valid_registers, line_val[0]);
 			if(pos != NULL)
 			{
 				char name[] = { line_val[0], '\0' };
@@ -2287,6 +2287,8 @@ store_global_options(JSON_Object *root)
 				escape_spaces(cfg.locate_prg)));
 	append_dstr(options, format_str("mediaprg=%s",
 				escape_spaces(cfg.media_prg)));
+	append_dstr(options, format_str("mimesources=%s",
+			escape_spaces(vle_opts_get("mimesources", OPT_GLOBAL))));
 	append_dstr(options, format_str("mintimeoutlen=%d", cfg.min_timeout_len));
 	append_dstr(options, format_str("%squickview",
 				curr_stats.preview.on ? "" : "no"));
@@ -2372,11 +2374,16 @@ store_global_options(JSON_Object *root)
 
 	append_dstr(options, format_str("%svimhelp", cfg.use_vim_help ? "" : "no"));
 	append_dstr(options, format_str("%swildmenu", cfg.wild_menu ? "" : "no"));
+	append_dstr(options, format_str("wildmode=%s",
+				escape_spaces(vle_opts_get("wildmode", OPT_GLOBAL))));
 	append_dstr(options, format_str("wildstyle=%s",
 				cfg.wild_popup ? "popup" : "bar"));
 	append_dstr(options, format_str("wordchars=%s",
 			escape_spaces(vle_opts_get("wordchars", OPT_GLOBAL))));
 	append_dstr(options, format_str("%swrap", cfg.wrap_quick_view ? "" : "no"));
+
+	append_dstr(options, format_str("fileoptions=%s",
+			escape_spaces(vle_opts_get("fileoptions", OPT_GLOBAL))));
 }
 
 /* Serializes view-specific options into JSON table. */

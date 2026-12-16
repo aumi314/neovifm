@@ -132,6 +132,7 @@ cfg_init(void)
 
 	cfg.wild_menu = 0;
 	cfg.wild_popup = 0;
+	cfg.wild_mode_longest = 0;
 
 	char *error;
 	cfg.wild_inc = matcher_alloc_glob("", &error);
@@ -260,6 +261,12 @@ cfg_init(void)
 	cfg.ch_pos_on = CHPOS_STARTUP | CHPOS_DIRMARK | CHPOS_ENTER;
 
 	cfg.ext_prompt = EP_NONE;
+
+	cfg.hide_missing_progs = 0;
+
+	cfg.mime_sources[0] = MTS_GLIB;
+	cfg.mime_sources[1] = MTS_LIBMAGIC;
+	cfg.mime_sources[2] = MTS_FILE;
 }
 
 void

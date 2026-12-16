@@ -12,13 +12,21 @@
 #include "../../src/status.h"
 
 static void check_filetype(void);
-static int prog_exists(const char name[]);
-static int has_mime_type_detection(void);
+static ExistsIn prog_exists(const char name[]);
+
+SETUP_ONCE()
+{
+	conf_setup();
+}
+
+TEARDOWN_ONCE()
+{
+	conf_teardown();
+}
 
 SETUP()
 {
 	cmds_init();
-	conf_setup();
 
 	view_setup(&lwin);
 	view_setup(&rwin);
@@ -32,7 +40,6 @@ TEARDOWN()
 	view_teardown(&lwin);
 	view_teardown(&rwin);
 
-	conf_teardown();
 	vle_cmds_reset();
 }
 
@@ -81,7 +88,7 @@ TEST(pattern_anding_and_orring_failures)
 				"<application/octet-stream>{binary-data} viewer", &lwin, CIT_COMMAND));
 }
 
-TEST(pattern_anding_and_orring, IF(has_mime_type_detection))
+TEST(pattern_anding_and_orring, IF(have_mime_type_detection))
 {
 	char cmd[1024];
 	assoc_records_t ft;
@@ -160,16 +167,10 @@ check_filetype(void)
 	ft_assoc_records_free(&ft);
 }
 
-static int
+static ExistsIn
 prog_exists(const char name[])
 {
-	return 1;
-}
-
-static int
-has_mime_type_detection(void)
-{
-	return get_mimetype(TEST_DATA_PATH "/read/dos-line-endings", 0) != NULL;
+	return EI_PATH_YES;
 }
 
 /* vim: set tabstop=2 softtabstop=2 shiftwidth=2 noexpandtab cinoptions-=(0 : */

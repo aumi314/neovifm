@@ -1,4 +1,4 @@
-.TH VIFM 1 "28 July 2026" "vifm 0.15"
+.TH VIFM 1 "12 December 2026" "vifm 0.15"
 .\" ---------------------------------------------------------------------------
 .SH NAME
 .\" ---------------------------------------------------------------------------
@@ -180,10 +180,10 @@ move forward one page.
 move back one page.
 .TP
 .BI Ctrl-D
-jump back one half page.
+move the cursor down one half page.
 .TP
 .BI Ctrl-U
-jump forward one half page.
+move the cursor up one half page.
 .TP
 .BI n%
 move to the file that is n percent from the top of the list (for example 25%).
@@ -650,7 +650,7 @@ behaves as :rename command run without arguments.
 change WORD is used to change only name of file (without extension).
 .TP
 .BI cl
-change link target.  If multiple files are selected, an editor is spawn
+change link target.  If multiple files are selected, an editor is spawned
 to edit paths.
 .TP
 .BI co
@@ -2207,7 +2207,7 @@ list (in menu mode) currently registered patterns that match specified filename.
 .TP
 .BI "                                         :filter"
 .TP
-.BI ":filter[!] {pattern}"
+.BI ":filt[er][!] {pattern}"
 filter files matching the pattern out of directory listings.  '!' controls state
 of filter inversion after updating filter value (see also 'cpoptions'
 description).  Filter is matched case sensitively on *nix and case insensitively
@@ -2221,7 +2221,7 @@ Example:
 .EE
 
 .TP
-.BI ":filter[!] {empty-pattern}"
+.BI ":filt[er][!] {empty-pattern}"
 same as above, but use last search pattern as pattern value.
 
 Example:
@@ -2231,13 +2231,13 @@ Example:
 .EE
 
 .TP
-.BI ":filter"
+.BI ":filt[er]"
 reset filter (set it to an empty string) and show all files.
 .TP
-.BI ":filter!"
+.BI ":filt[er]!"
 same as :invert.
 .TP
-.BI :filter?
+.BI :filt[er]?
 show information on local, name and auto filters.
 .TP
 .BI "                                         :find"
@@ -3123,6 +3123,10 @@ toggle horizontal window splitting.
 .BI ":sp[lit] path"
 splits the window horizontally to show both file directories.  Also changes
 other pane to path (absolute or relative to current directory of active pane).
+Macros and environment variables are expanded.
+.TP
+.BI ":sp[lit] -focus ..."
+see "\-focus parameter" below.
 .TP
 .BI "                                         :stop"
 .TP
@@ -3327,15 +3331,16 @@ same as :version.
 .BI "                                         :view"
 .TP
 .BI :vie[w]
-toggle on and off the quick file view (preview of file's contents).  See
-also 'quickview' option.
+toggle visibility of the quick view (displaying file's contents or a
+directory tree over the inactive pane).  See also 'quickview'
+option.
 .TP
 .BI :vie[w]!
-turn on quick file view if it's off.
+turn on quick view if it's off.
 .TP
 .BI :vie[w] next
 move the default viewer for the current and similar files to the bottom of
-the list of viewers, making the next avabile one the new default.
+the list of viewers, making the next available one the new default.
 .TP
 .BI :vie[w] prev
 move the last viewer for the current and similar files to the top of
@@ -3360,6 +3365,10 @@ toggle window vertical splitting.
 .BI ":vs[plit] path"
 split the window vertically to show both file directories.  And changes other
 pane to path (absolute or relative to current directory of active pane).
+Macros and environment variables are expanded.
+.TP
+.BI ":vs[plit] -focus ..."
+see "\-focus parameter" below.
 .TP
 .BI "                                         :wincmd"
 .TP
@@ -3672,6 +3681,11 @@ can't be meaningfully copied:
 In both cases `cp` prints an error and doesn't create anything at the
 destination but vifm copies symbolic links as is to preserve file structure.
 This implementation detail may change in the future or become configurable.
+
+.TP
+.BI "\-focus parameter"
+This parameter makes :split and :vsplit activate the other pane
+at the end of their operation.
 
 .TP
 .BI "\-skip parameter"
@@ -4503,6 +4517,17 @@ default: false
 With this option turned on you can run partially entered commands with
 unambiguous beginning using :! (e.g. :!Te instead of :!Terminal or :!Te<tab>).
 .TP
+.BI 'fileoptions'
+type: string list
+.br
+default: ""
+.br
+Fine-tunes the behaviour of the :file menu.
+
+  item          used for
+  hidemissing   omitting entries with handlers, that were found to not exist
+
+.TP
 .BI "'fillchars' 'fcs'"
 type: string list
 .br
@@ -4824,9 +4849,9 @@ scope: local
 
 Configures ls-like view.
 
-  item          used for
-  columncount   fixed number of columns to display or 0
-  transposed    filling view grid by columns rather than by lines
+  item            used for
+  columncount:N   number of columns to display (zero means auto)
+  transposed      filling view grid by columns rather than by lines
 
 .TP
 .BI 'lsview'
@@ -4881,6 +4906,25 @@ scope: local
 .br
 When this option is set, directory view will be displayed in multiple
 cascading columns.  Ignores 'lsview'.
+.TP
+.BI 'mimesources'
+type: string list
+.br
+default: "glib,libmagic,file"
+.br
+
+Configures sources for querying mime-types of files and their priorities.  The
+first source that returns a value determines the result, which is why the
+order matters.  Possible sources:
+
+  item      meaning
+  glib      ask Glib for a mime-type
+  libmagic  ask `libmagic` for a mime-type
+  file      ask `file` executable for a mime-type (typically, uses `libmagic`)
+
+At most three values are accepted.  Values are deduplicated leaving only the
+first occurrence of a given source.  All sources are accepted regardless
+whether they were enabled at build time or not.
 .TP
 .BI 'mintimeoutlen'
 type: integer
@@ -5810,6 +5854,18 @@ default: false
 Controls whether possible matches of completion will be shown above the command
 line.
 .TP
+.BI "'wildmode' 'wim'"
+type: string list
+.br
+default: "full"
+.br
+Selects how completion is performed.  Possible values:
+ - full    - each match is completed in turn (in effect if the option is empty)
+ - longest - the longest common prefix of all matches is inserted
+
+The option is of the string list type to match Vim, but so far behaves as an
+enumeration with the last value taking precedence.
+.TP
 .BI 'wildstyle'
 type: enumeration
 .br
@@ -5955,7 +6011,7 @@ Insert key.
 Shift + one of the keys from above, if terminal and its terminfo supports it.
 .RE
 .TP
-.BI "<c-a>,<c-b>,...,<c-z>,<c-[>,<c-\>,<c-]>,<c-^>,<c-_>"
+.BI "<c-a>,<c-b>,...,<c-z>,<c-[>,<c-\e>,<c-]>,<c-^>,<c-_>"
 Control + some key (see key conflict description below).
 .TP
 .BI "<c-@>" "" " {only for *nix}"
@@ -6528,7 +6584,7 @@ Checks type of a view's entry or of a file specified by its path.
 Parameter {file} can be of the following forms:
  \- '.' to get type of file under the cursor in the active pane
  \- numerical value base 1 to get type of file on specified line number (only
-\if there are no characters other than "+-0123456789")
+if there are no characters other than "+-0123456789")
  \- a path (prepend "./" to force interpretation of a number or '.' as a path)
 
 Optional parameter {resolve} is treated as a boolean and specifies whether
@@ -6933,11 +6989,21 @@ rotate the stack to put selected directory pair at the top.
 .LP
 .B File (:file) menu
 .LP
-Commands from vifmrc or typed on the command-line are displayed above an empty
-line if it's present.  All commands below the empty line come from .desktop
-files.
+The first column has the form "{source}:{status}".  It's purpose is to
+indicate where the entry comes from, what its kind is, and whether it's
+active (e.g., can be executed) or not.
 
-Commands detected as available have "[present]" to the left of them.
+The {source} can take the following values:
+ \- vifm \- the entry comes from within Vifm (either builtin or configured by
+the user)
+ \- xdg \- the entry comes from parsing .desktop files
+
+The {status} can take the following values:
+ \- path \- found in $PATH
+ \- shell \- assumed to be a shell builtin (depends on the value of
+\(aqshell\(aq)
+ \- lua \- the entry is backed by a Lua plugin
+ \- \- (hyphen) \- not found, the entry is not active and is skipped
 
 .TP
 .B "Enter, l"
@@ -8019,10 +8085,16 @@ the existing one.
 
   - append
     If the destination file is shorter, append the missing tail bytes from the
-source file.
-    Example: if the source is 1000 bytes and the destination is 300
-bytes in size, the last 700 bytes of the source are appended.  This action
-is intended for resuming interrupted copy operations.
+source file.  As an example, if the source is 1000 bytes long and the
+destination is 300 bytes in size, the last 700 bytes of the source are
+appended.  This action is intended for resuming interrupted copy
+operations.
+
+  - append all
+    Append the current file, then try appending all other files.  After this
+option has been selected non-regular files or directories still present a
+confirmation dialog.  The intended use case is resuming an interrupted
+bulk copy without having to figure out which file got truncated.
 
 Notes:
 

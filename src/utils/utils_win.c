@@ -57,6 +57,11 @@
 #include "test_helpers.h"
 #include "utf8.h"
 
+// This macro may not be available in some toolchains.
+#ifndef ENABLE_VIRTUAL_TERMINAL_PROCESSING
+#  define ENABLE_VIRTUAL_TERMINAL_PROCESSING 0x0004
+#endif
+
 #define PE_HDR_SIGNATURE 0x00004550U
 #define PE_HDR_OFFSET 0x3cU
 #define PE_HDR_SUBSYSTEM_OFFSET 0x5cU
@@ -71,7 +76,7 @@ static DWORD handle_process(const char cmd[], HANDLE proc, int *got_exit_code);
 static char * base64_encode(const char str[]);
 static int get_subsystem(const char filename[]);
 static int get_stream_subsystem(FILE *fp);
-static FILE * read_cmd_output_internal(const char cmd[], int out_pipe[2],
+static proc_out_t proc_open_internal(const char cmd[], int out_pipe[2],
 		int preserve_stdin);
 static int get_set_owner_privilege(void);
 static char * get_root_path(const char path[]);
@@ -851,23 +856,24 @@ reopen_term_stdin(void)
 	return 0;
 }
 
-FILE *
-read_cmd_output(const char cmd[], int preserve_stdin)
+proc_out_t
+proc_open(const char cmd[], int preserve_stdin)
 {
+	proc_out_t proc = { .out = NULL };
+
 	int in_fd, out_fd, err_fd;
 	int out_pipe[2];
-	FILE *result;
 
 	if(_pipe(out_pipe, 512, O_NOINHERIT) != 0)
 	{
-		return NULL;
+		return proc;
 	}
 
 	in_fd = dup(_fileno(stdin));
 	out_fd = dup(_fileno(stdout));
 	err_fd = dup(_fileno(stderr));
 
-	result = read_cmd_output_internal(cmd, out_pipe, preserve_stdin);
+	proc = proc_open_internal(cmd, out_pipe, preserve_stdin);
 
 	_dup2(in_fd, _fileno(stdin));
 	_dup2(out_fd, _fileno(stdout));
@@ -876,39 +882,41 @@ read_cmd_output(const char cmd[], int preserve_stdin)
 	close(out_fd);
 	close(err_fd);
 
-	if(result == NULL)
+	if(proc.out == NULL)
 	{
 		close(out_pipe[0]);
 	}
 	close(out_pipe[1]);
 
-	return result;
+	return proc;
 }
 
-/* Performs redirection and execution of the command.  Returns file descriptor
- * bound to stdout of the command. */
-static FILE *
-read_cmd_output_internal(const char cmd[], int out_pipe[2], int preserve_stdin)
+/* Performs redirection and execution of the command.  Returns state describing
+ * the open process. */
+static proc_out_t
+proc_open_internal(const char cmd[], int out_pipe[2], int preserve_stdin)
 {
+	proc_out_t proc = { .out = NULL };
+
 	if(!preserve_stdin)
 	{
 		HANDLE h = CreateFileA("\\\\.\\NUL", GENERIC_READ, 0, NULL, OPEN_EXISTING,
 				FILE_ATTRIBUTE_NORMAL, NULL);
 		if(h == INVALID_HANDLE_VALUE)
 		{
-			return NULL;
+			return proc;
 		}
 
 		const int fd = _open_osfhandle((intptr_t)h, _O_RDWR);
 		if(fd == -1)
 		{
 			CloseHandle(h);
-			return NULL;
+			return proc;
 		}
 
 		if(_dup2(fd, _fileno(stdin)) != 0)
 		{
-			return NULL;
+			return proc;
 		}
 		if(fd != _fileno(stdin))
 		{
@@ -918,11 +926,11 @@ read_cmd_output_internal(const char cmd[], int out_pipe[2], int preserve_stdin)
 
 	if(_dup2(out_pipe[1], _fileno(stdout)) != 0)
 	{
-		return NULL;
+		return proc;
 	}
 	if(_dup2(out_pipe[1], _fileno(stderr)) != 0)
 	{
-		return NULL;
+		return proc;
 	}
 
 	const char *args[4] = { };
@@ -945,10 +953,54 @@ read_cmd_output_internal(const char cmd[], int out_pipe[2], int preserve_stdin)
 		args[0] = modified_cmd;
 	}
 
-	const int retcode = _spawnvp(P_NOWAIT, shell, &args[0]);
+	intptr_t result = _spawnvp(P_NOWAIT, shell, &args[0]);
+	int saved_errno = errno;
 	free(modified_cmd);
 
-	return (retcode == 0 ? NULL : _fdopen(out_pipe[0], "r"));
+	if(result == -1 && saved_errno != 0)
+	{
+		close(out_pipe[0]);
+		return proc;
+	}
+
+	proc.out = _fdopen(out_pipe[0], "r");
+	proc.hprocess = (HANDLE)result;
+
+	if(proc.out == NULL)
+	{
+		close(out_pipe[0]);
+		CloseHandle(proc.hprocess);
+	}
+
+	return proc;
+}
+
+int
+proc_is_open(const struct proc_out_t *proc)
+{
+	return (proc->out != NULL);
+}
+
+FILE *
+proc_get_output(const struct proc_out_t *proc)
+{
+	return proc->out;
+}
+
+void
+proc_close(struct proc_out_t *proc)
+{
+	if(!proc_is_open(proc))
+	{
+		return;
+	}
+
+	(void)fclose(proc->out);
+
+	(void)WaitForSingleObject(proc->hprocess, INFINITE);
+	CloseHandle(proc->hprocess);
+
+	proc->out = NULL;
 }
 
 const char *
@@ -1149,9 +1201,6 @@ win_to_unix_time(FILETIME ft)
 DWORD
 win_get_file_attrs(const char path[])
 {
-	DWORD attr;
-	wchar_t *utf16_path;
-
 	if(is_path_absolute(path) && !is_unc_path(path))
 	{
 		if(isalpha(path[0]) && !drive_exists(path[0]))
@@ -1160,8 +1209,13 @@ win_get_file_attrs(const char path[])
 		}
 	}
 
-	utf16_path = utf8_to_utf16(path);
-	attr = GetFileAttributesW(utf16_path);
+	wchar_t *utf16_path = utf8_to_utf16(path);
+	if(utf16_path == NULL)
+	{
+		return INVALID_FILE_ATTRIBUTES;
+	}
+
+	DWORD attr = GetFileAttributesW(utf16_path);
 	free(utf16_path);
 
 	return attr;
@@ -1371,6 +1425,80 @@ create_new_file(const char path[], mode_t mode, int auto_delete)
 	}
 
 	return fd;
+}
+
+HANDLE
+win_conout(void)
+{
+	/* The buffer (see below) shouldn't change, so there should be no need to
+	 * open it more than once. */
+	static HANDLE conout;
+
+	if(conout == NULL || conout == INVALID_HANDLE_VALUE)
+	{
+		/* On Windows, PDCurses calls SetConsoleActiveScreenBuffer() during
+		 * initscr(), so GetStdHandle(STD_OUTPUT_HANDLE) returns the old inactive
+		 * buffer and writing there is invisible.  Open CONOUT$ to get the currently
+		 * active screen buffer (whichever one PDCurses is rendering into). */
+		conout = CreateFileW(L"CONOUT$", GENERIC_READ | GENERIC_WRITE,
+				FILE_SHARE_WRITE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+	}
+
+	return conout;
+}
+
+DWORD
+win_vterm_start(HANDLE conout)
+{
+	/* Not failing on errors, they are unlikely to happen and shouldn't break
+	 * further operation too much. */
+
+	/* PDCurses sets output mode to ENABLE_LVB_GRID_WORLDWIDE (0x10) by default
+	 * and sometimes resets it to different values, so can't rely on the state
+	 * being as expected.  ENABLE_PROCESSED_OUTPUT is needed to have ESC
+	 * interpreted as a control character and ENABLE_VIRTUAL_TERMINAL_PROCESSING
+	 * is needed to interpret escape sequences.  The latter has no effect without
+	 * the former. */
+	DWORD orig_mode;
+	if(!GetConsoleMode(conout, &orig_mode))
+	{
+		DWORD last_error = GetLastError();
+		LOG_ERROR_MSG("Failed to get console mode of CONOUT (%p).", conout);
+		LOG_WERROR(last_error);
+		orig_mode = 0;
+	}
+
+	DWORD new_mode = orig_mode
+	               | ENABLE_PROCESSED_OUTPUT
+	               | ENABLE_VIRTUAL_TERMINAL_PROCESSING;
+	if(!SetConsoleMode(conout, new_mode))
+	{
+		DWORD last_error = GetLastError();
+		LOG_ERROR_MSG("Failed to set console mode (0x%08lx) of CONOUT (%p).",
+				new_mode, conout);
+		LOG_WERROR(last_error);
+	}
+
+	return orig_mode;
+}
+
+void
+win_vterm_finish(HANDLE conout, DWORD orig_mode)
+{
+	/* Restore PDCurses' original console mode. */
+	if(!SetConsoleMode(conout, orig_mode))
+	{
+		DWORD last_error = GetLastError();
+		LOG_ERROR_MSG("Failed to restore original console mode (0x%08lx) of "
+				"CONOUT (%p).", orig_mode, conout);
+		LOG_WERROR(last_error);
+	}
+}
+
+void
+mach_zehnder(int photon)
+{
+	/* Quantum stuff. */
 }
 
 /* vim: set tabstop=2 softtabstop=2 shiftwidth=2 noexpandtab cinoptions-=(0 : */
