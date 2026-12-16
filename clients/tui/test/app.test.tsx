@@ -1956,3 +1956,117 @@ test("shows active filename filters in the items indicator", async () => {
   await setup.renderOnce()
   expect(setup.captureCharFrame()).toContain("1 items (filter, hidden)")
 })
+
+test("opens the help overlay with F1, scrolls it, and closes it without leaking keys", async () => {
+  const sent: unknown[] = []
+  let cancelled = 0
+  setup = await testRender(() => <App
+    workspace={workspace}
+    capabilities={capabilities}
+    onCommand={(command) => { sent.push(command) }}
+    onCancel={() => { cancelled += 1 }}
+  />, { width: 120, height: 20 })
+  await setup.renderOnce()
+
+  setup.mockInput.pressKey("F1")
+  await setup.renderOnce()
+  let frame = setup.captureCharFrame()
+  expect(frame).toContain("HELP & KEYMAP")
+  expect(frame).toContain("NAVIGATION")
+
+  const opened = frame
+  setup.mockInput.pressKey("j")
+  await setup.renderOnce()
+  expect(setup.captureCharFrame()).not.toBe(opened)
+  expect(sent).toEqual([])
+
+  setup.mockInput.pressKey("G")
+  await setup.renderOnce()
+  expect(setup.captureCharFrame()).toContain(":quit")
+  setup.mockInput.pressKey("g")
+  await setup.renderOnce()
+  expect(setup.captureCharFrame()).toContain("NAVIGATION")
+
+  setup.mockInput.pressEscape()
+  await Bun.sleep(30)
+  await setup.renderOnce()
+  frame = setup.captureCharFrame()
+  expect(frame).not.toContain("HELP & KEYMAP")
+  expect(frame).toContain("file.txt")
+  expect(cancelled).toBe(0)
+
+  setup.mockInput.pressKey("F1")
+  await setup.renderOnce()
+  setup.mockInput.pressKey("q")
+  await setup.renderOnce()
+  frame = setup.captureCharFrame()
+  expect(frame).not.toContain("HELP & KEYMAP")
+  expect(frame).toContain("file.txt")
+
+  setup.mockInput.pressKey("F1")
+  await setup.renderOnce()
+  expect(setup.captureCharFrame()).toContain("HELP & KEYMAP")
+  setup.mockInput.pressKey("F1")
+  await setup.renderOnce()
+  expect(setup.captureCharFrame()).not.toContain("HELP & KEYMAP")
+  expect(sent).toEqual([])
+})
+
+test("opens help through :help and :h", async () => {
+  setup = await testRender(() => <App workspace={workspace} />, { width: 100, height: 20 })
+  await setup.renderOnce()
+
+  for (const command of ["help", "h"]) {
+    setup.mockInput.pressKey(":")
+    await setup.renderOnce()
+    await setup.mockInput.typeText(command)
+    setup.mockInput.pressEnter()
+    await setup.renderOnce()
+    const frame = setup.captureCharFrame()
+    expect(frame).toContain("HELP & KEYMAP")
+    expect(frame).toContain("NAVIGATION")
+    setup.mockInput.pressEscape()
+    await Bun.sleep(30)
+    await setup.renderOnce()
+    expect(setup.captureCharFrame()).not.toContain("HELP & KEYMAP")
+  }
+})
+
+test("renders a compact single-column help overlay on narrow terminals", async () => {
+  const sent: unknown[] = []
+  setup = await testRender(() => <App workspace={workspace} onCommand={(command) => { sent.push(command) }} />, { width: 60, height: 18 })
+  await setup.renderOnce()
+  setup.mockInput.pressKey("F1")
+  await setup.renderOnce()
+
+  const frame = setup.captureCharFrame()
+  expect(frame).toContain("HELP & KEYMAP")
+  const header = frame.split("\n").find((line) => line.includes("NAVIGATION"))
+  expect(header).toBeDefined()
+  expect(header).not.toContain("FILE OPERATIONS")
+  expect(header!.length).toBeLessThanOrEqual(60)
+
+  setup.mockInput.pressArrow("down")
+  await setup.renderOnce()
+  setup.mockInput.pressArrow("up")
+  await setup.renderOnce()
+  setup.mockInput.pressKey("\x1b[6~")
+  await setup.renderOnce()
+  expect(setup.captureCharFrame()).not.toContain("NAVIGATION")
+  setup.mockInput.pressKey("\x1b[5~")
+  await setup.renderOnce()
+  expect(setup.captureCharFrame()).toContain("NAVIGATION")
+  expect(sent).toEqual([])
+})
+
+test("renders the two-column help layout on wide terminals", async () => {
+  setup = await testRender(() => <App workspace={workspace} />, { width: 160, height: 20 })
+  await setup.renderOnce()
+  setup.mockInput.pressKey("F1")
+  await setup.renderOnce()
+  const frame = setup.captureCharFrame()
+  const header = frame.split("\n").find((line) => line.includes("NAVIGATION"))
+  expect(header).toBeDefined()
+  expect(header).toContain("FILE OPERATIONS")
+  expect(header).toContain(" | ")
+})

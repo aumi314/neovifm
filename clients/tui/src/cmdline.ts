@@ -7,6 +7,7 @@ export const CMDLINE_COMMANDS = [
   "delmarks",
   "filter",
   "filter!",
+  "help",
   "hidden",
   "mark",
   "marks",
@@ -44,6 +45,7 @@ export type CmdlineCommand =
   | Readonly<{ kind: "delete-marks"; marks: readonly string[] }>
   | Readonly<{ kind: "show-marks" }>
   | Readonly<{ kind: "undo" }>
+  | Readonly<{ kind: "help" }>
   | Readonly<{ kind: "quit" }>
   | Readonly<{ kind: "refresh" }>
 
@@ -167,6 +169,9 @@ export function parseCommandLine(input: string): CmdlineParseResult {
       return noArgumentCommand(name, { kind: "toggle-hidden", mode: "toggle" }, argument)
     case "undo":
       return noArgumentCommand(name, { kind: "undo" }, argument)
+    case "h":
+    case "help":
+      return noArgumentCommand(name, { kind: "help" }, argument)
     case "q":
     case "quit":
       return noArgumentCommand(name, { kind: "quit" }, argument)

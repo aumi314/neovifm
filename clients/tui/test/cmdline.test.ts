@@ -142,6 +142,18 @@ test("parses tabs, hidden mode, undo, quit, and refresh commands", () => {
   })
 })
 
+test("parses :help and :h as the built-in help command", () => {
+  expect(parseCommandLine(":help")).toEqual({
+    ok: true,
+    command: { kind: "help" },
+  })
+  expect(parseCommandLine(":h")).toEqual({
+    ok: true,
+    command: { kind: "help" },
+  })
+  expect(parseCommandLine(":help extra").ok).toBe(false)
+})
+
 test("reports structured errors for unknown commands and extra arguments", () => {
   const unknown = parseCommandLine(":frobnicate")
   expect(unknown.ok).toBe(false)
@@ -157,6 +169,10 @@ test("reports structured errors for unknown commands and extra arguments", () =>
 })
 
 test("completes command names and cycles through tab commands", () => {
+  expect(completeCommand("h", 0)).toBe("help")
+  expect(completeCommand("h", 1)).toBe("hidden")
+  expect(completeCommand("hel", 0)).toBe("help")
+  expect(completeCommand("help", 0)).toBe("help")
   expect(completeCommand("tab", 0)).toBe("tabclose")
   expect(completeCommand("tab", 1)).toBe("tabnew")
   expect(completeCommand("tab", 2)).toBe("tabnext")
