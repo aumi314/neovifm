@@ -8,7 +8,7 @@ export interface KeyLike {
   readonly meta: boolean
 }
 
-export type FunctionAction = "view" | "quick-view" | "edit" | "copy" | "move" | "mkdir" | "delete" | "mount-ssh" | "quit" | "yank" | "put-copy" | "put-move" | "rename" | "rename-root"
+export type FunctionAction = "help" | "view" | "quick-view" | "edit" | "copy" | "move" | "mkdir" | "delete" | "mount-ssh" | "quit" | "yank" | "put-copy" | "put-move" | "rename" | "rename-root"
 
 export type KeymapResult =
   | Readonly<{ kind: "command"; command: CoreSessionCommand }>
@@ -151,6 +151,7 @@ export class VifmKeymap {
       this.#count = undefined
     }
 
+    if (name === "f1") return { kind: "function", action: "help" }
     if (name === "f10") return { kind: "function", action: "quit" }
     if (name === "f3") return { kind: "function", action: "view" }
     if (name === "f4") return { kind: "function", action: "edit" }

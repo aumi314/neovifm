@@ -21,7 +21,7 @@
 
 - 主导航以 Vifm 语义为准：`hjkl`、`gg/G`、`Ctrl-W`、`gt/gT` 是主线。
 
-- `F3-F10` 保留 Total Commander 功能键语义，作为 Hybrid 的共享 action dispatcher。
+- `F1` 打开/关闭内置 Help & Keymap；`F3-F10` 保留 Total Commander 功能键语义，作为 Hybrid 的共享 action dispatcher。
 
 - ViATc 只提供“动作清单”和“快捷键编排”参考，不作为实现来源；其 AHK 窗口类匹配、发送键、宏系统不纳入本矩阵的实现目标。
 
@@ -40,7 +40,7 @@
 | `Tab`             | Normal | 切换活动 pane                           | `supported` | [`clients/tui/src/keymap.ts`](/Users/rex/soft/neovifm/clients/tui/src/keymap.ts:136), [`src/modes/normal.c`](/Users/rex/soft/neovifm/src/modes/normal.c:318)                                                                                    | 真实 session 验证 `active_pane` 切换                       |
 | `/`               | Normal | 正向按名称搜索并打开查询输入                      | `supported` | [`clients/tui/src/keymap.ts`](/Users/rex/soft/neovifm/clients/tui/src/keymap.ts:122), [`src/neovifm/workspace_session.c`](/Users/rex/soft/neovifm/src/neovifm/workspace_session.c:1100)                                                         | 覆盖大小写、不命中、换向和查询长度边界                                  |
 | `?`               | Normal | 反向按名称搜索并打开查询输入                      | `supported` | [`clients/tui/src/keymap.ts`](/Users/rex/soft/neovifm/clients/tui/src/keymap.ts:123), [`src/neovifm/workspace_session.c`](/Users/rex/soft/neovifm/src/neovifm/workspace_session.c:1100)                                                         | 与 `/` 共用查询对话框，验证反向首个匹配                               |
-| `:`               | Normal | 打开有界命令栏（cd/mkdir/rename/sort/tab/hidden/undo/refresh/quit），不执行 shell | `supported` | [`clients/tui/src/keymap.ts`](clients/tui/src/keymap.ts), [`clients/tui/src/cmdline.ts`](clients/tui/src/cmdline.ts), [`clients/tui/src/app.tsx`](clients/tui/src/app.tsx) | `keymap.test.ts`、`cmdline.test.ts`、`app.test.tsx`、`cmdline-session.test.tsx` |
+| `:`               | Normal | 打开有界命令栏（cd/mkdir/rename/sort/tab/hidden/undo/refresh/help/quit），不执行 shell | `supported` | [`clients/tui/src/keymap.ts`](clients/tui/src/keymap.ts), [`clients/tui/src/cmdline.ts`](clients/tui/src/cmdline.ts), [`clients/tui/src/app.tsx`](clients/tui/src/app.tsx) | `keymap.test.ts`、`cmdline.test.ts`、`app.test.tsx`、`cmdline-session.test.tsx` |
 | `n` / `N`         | Normal | 沿最近一次查询向前/向后循环                      | `supported` | [`clients/tui/src/keymap.ts`](/Users/rex/soft/neovifm/clients/tui/src/keymap.ts:119), [`src/neovifm/workspace_session.c`](/Users/rex/soft/neovifm/src/neovifm/workspace_session.c:1100)                                                         | 验证 wraparound、无历史查询和 pane 隔离                         |
 | `t`               | Normal | 切换当前条目选中态                           | `mapped`    | [`clients/tui/src/keymap.ts`](/Users/rex/soft/neovifm/clients/tui/src/keymap.ts:133), [`src/modes/normal.c`](/Users/rex/soft/neovifm/src/modes/normal.c:392)                                                                                    | 补一条键盘选择集成测试，和鼠标右键选择对齐                                |
 | `v` / `V`         | Normal ⇄ Visual | 进入 visual-line（选中当前行作为 anchor）；再按 `v`/`Esc` 退出，选择集保留 | `supported` | [`clients/tui/src/keymap.ts`](/Users/rex/soft/neovifm/clients/tui/src/keymap.ts), [`clients/tui/src/app.tsx`](/Users/rex/soft/neovifm/clients/tui/src/app.tsx)                                                                     | `keymap.test.ts` 模式切换；`app.test.tsx` 命令对与 badge；`visual-session.test.tsx` 真实 session |
@@ -85,6 +85,7 @@
 
 | 按键/序列 | 模式     | 目标动作       | 当前状态        | 来源文件                                                                                                                                                                                                                                                                                                | 测试建议                                         |
 | ----- | ------ | ---------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| `F1`  | Normal | 打开/关闭内置帮助与键位总览 | `supported` | [`clients/tui/src/keymap.ts`](/Users/rex/soft/neovifm/clients/tui/src/keymap.ts), [`clients/tui/src/help-content.ts`](/Users/rex/soft/neovifm/clients/tui/src/help-content.ts), [`clients/tui/src/app.tsx`](/Users/rex/soft/neovifm/clients/tui/src/app.tsx) | `keymap.test.ts`、`help-content.test.ts`、`app.test.tsx` 覆盖宽窄终端与滚动 |
 | `F3`  | Normal | 查看当前项      | `supported` | [`clients/tui/src/keymap.ts`](/Users/rex/soft/neovifm/clients/tui/src/keymap.ts:104), [`clients/tui/src/app.tsx`](/Users/rex/soft/neovifm/clients/tui/src/app.tsx:651), [`/Users/rex/soft/_refs/neovifm/viatc/actions/TCCOMMAND.ahk`](/Users/rex/soft/_refs/neovifm/viatc/actions/TCCOMMAND.ahk:74) | 保持 viewer 打开/关闭、stale preview、鼠标 fallback 测试 |
 | `F4`  | Normal | 编辑当前文件     | `supported` | [`clients/tui/src/keymap.ts`](/Users/rex/soft/neovifm/clients/tui/src/keymap.ts:105), [`clients/tui/src/app.tsx`](/Users/rex/soft/neovifm/clients/tui/src/app.tsx:656), [`/Users/rex/soft/_refs/neovifm/viatc/actions/TCCOMMAND.ahk`](/Users/rex/soft/_refs/neovifm/viatc/actions/TCCOMMAND.ahk:76) | 保持 UTF-8/非 UTF-8 路径分支测试                      |
 | `F5`  | Normal | 复制到另一 pane | `supported` | [`clients/tui/src/keymap.ts`](/Users/rex/soft/neovifm/clients/tui/src/keymap.ts:106), [`clients/tui/src/app.tsx`](/Users/rex/soft/neovifm/clients/tui/src/app.tsx:723), [`/Users/rex/soft/_refs/neovifm/viatc/actions/TCCOMMAND.ahk`](/Users/rex/soft/_refs/neovifm/viatc/actions/TCCOMMAND.ahk:77) | 保持真实 session 文件复制测试；增加 queue busy 拒绝场景       |
@@ -92,6 +93,16 @@
 | `F7`  | Normal | 新建目录       | `supported` | [`clients/tui/src/keymap.ts`](/Users/rex/soft/neovifm/clients/tui/src/keymap.ts:108), [`clients/tui/src/app.tsx`](/Users/rex/soft/neovifm/clients/tui/src/app.tsx:680), [`/Users/rex/soft/_refs/neovifm/viatc/actions/TCCOMMAND.ahk`](/Users/rex/soft/_refs/neovifm/viatc/actions/TCCOMMAND.ahk:81) | 保持对话框提交测试；补非法名字边界                            |
 | `F8`  | Normal | 删除当前项/选择集  | `supported` | [`clients/tui/src/keymap.ts`](/Users/rex/soft/neovifm/clients/tui/src/keymap.ts:109), [`clients/tui/src/app.tsx`](/Users/rex/soft/neovifm/clients/tui/src/app.tsx:696), [`/Users/rex/soft/_refs/neovifm/viatc/actions/TCCOMMAND.ahk`](/Users/rex/soft/_refs/neovifm/viatc/actions/TCCOMMAND.ahk:82) | 保持确认对话框测试；补取消和 queue full 场景                 |
 | `F10` | Normal | 退出         | `supported` | [`clients/tui/src/keymap.ts`](/Users/rex/soft/neovifm/clients/tui/src/keymap.ts:103), [`/Users/rex/soft/_refs/neovifm/viatc/actions/TCCOMMAND.ahk`](/Users/rex/soft/_refs/neovifm/viatc/actions/TCCOMMAND.ahk:260)                                                                                  | 增加 `F10` 与 `ZZ` 行为一致性检查                      |
+
+## Help Overlay
+
+| 按键/序列 | 模式 | 目标动作 | 当前状态 | 来源文件 | 测试建议 |
+| ----- | ------ | ---------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| `F1` / `:help` / `:h` | Normal / Command-Line | 打开内置 Help & Keymap；帮助内按 `F1` 关闭 | `supported` | [`clients/tui/src/keymap.ts`](/Users/rex/soft/neovifm/clients/tui/src/keymap.ts), [`clients/tui/src/cmdline.ts`](/Users/rex/soft/neovifm/clients/tui/src/cmdline.ts), [`clients/tui/src/help-content.ts`](/Users/rex/soft/neovifm/clients/tui/src/help-content.ts), [`clients/tui/src/app.tsx`](/Users/rex/soft/neovifm/clients/tui/src/app.tsx) | `keymap.test.ts`、`cmdline.test.ts`、`help-content.test.ts`、`app.test.tsx` |
+| `j` / `k` / `Up` / `Down` | Help Overlay | 逐行滚动 | `supported` | [`clients/tui/src/app.tsx`](/Users/rex/soft/neovifm/clients/tui/src/app.tsx), [`clients/tui/src/help-content.ts`](/Users/rex/soft/neovifm/clients/tui/src/help-content.ts) | `help-content.test.ts`、`app.test.tsx` |
+| `PageUp` / `PageDown` | Help Overlay | 按视口高度翻页 | `supported` | 同上 | `help-content.test.ts`、`app.test.tsx` 窄终端 |
+| `g` / `G` | Help Overlay | 跳到顶部 / 底部 | `supported` | 同上 | `help-content.test.ts`、`app.test.tsx` |
+| `Esc` / `q` / `F1` | Help Overlay | 关闭帮助，不向底层 pane 泄漏按键 | `supported` | [`clients/tui/src/app.tsx`](/Users/rex/soft/neovifm/clients/tui/src/app.tsx) | `app.test.tsx` |
 
 ## Preview / View Mode 参照
 
@@ -125,6 +136,6 @@
 
 ## 当前可验收重点
 
-1. 已实现主线应继续锁定：`hjkl`、`gg/G`、`Ctrl-W w/h/l`、`gt/gT`、`F3-F10`。
+1. 已实现主线应继续锁定：`hjkl`、`gg/G`、`Ctrl-W w/h/l`、`gt/gT`、`F1`/`:help`、`F3-F10`。
 2. `l`/`Right` 对目录执行进入，对普通文件发送 `open-v1`；F3/Space 保持 preview 语义。排序切换由排序控件和命令入口完成，不占用方向键。
 3. 下一批最适合进入执行阶段的键位扩展，不是新增大量快捷键，而是让既有 `F3`、`e`、`l/Enter` 承接 archive、image、pdf、markdown、remote provider。
