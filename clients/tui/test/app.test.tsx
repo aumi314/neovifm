@@ -2070,3 +2070,26 @@ test("renders the two-column help layout on wide terminals", async () => {
   expect(header).toContain("FILE OPERATIONS")
   expect(header).toContain(" | ")
 })
+
+test("keeps filter badges and command errors visible beside long macOS-style paths", async () => {
+  const longPath = "/private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/neovifm-cmdline-abcdef123456/home/sub"
+  const filteredWorkspace: WorkspaceSnapshotPayload = {
+    ...workspace,
+    left: {
+      ...workspace.left,
+      cwd_display: longPath,
+      show_hidden: false,
+      filtered_count: 2,
+      filter_active: true,
+      filter_pattern: "txt",
+    },
+  }
+  for (const width of [100, 140]) {
+    setup?.renderer.destroy()
+    setup = await testRender(() => <App workspace={filteredWorkspace} commandError="Unknown command: frobnicate" />, { width, height: 20 })
+    await setup.renderOnce()
+    const frame = setup.captureCharFrame()
+    expect(frame).toContain("(filter, hidden)")
+    expect(frame).toContain("Unknown command: frobnicate")
+  }
+})

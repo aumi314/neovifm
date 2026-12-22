@@ -914,29 +914,29 @@ function StatusBar(props: {
   const modeLabel = () => props.visual ? " VISUAL " : " NORMAL "
   if (props.iconMode === "ascii") {
     return <box width="100%" height={1} flexDirection="row" backgroundColor={COLORS.surface0}>
-      <text bg={COLORS.mauve} fg={COLORS.crust}>{modeLabel()}</text>
-      <text id="status-path" flexGrow={1} bg={COLORS.surface0} fg={COLORS.text} truncate onMouseDown={pathMouseDown}> {displayedPath()} </text>
-      <text bg={COLORS.green} fg={COLORS.crust}> {itemsLabel()} </text>
-      <text id="tasks-entry" bg={queuedActions() + queuedResources() !== 0 ? COLORS.yellow : COLORS.surface1} fg={COLORS.crust} onMouseDown={taskMouseDown}> Tasks {queuedActions() + queuedResources()}/{taskCount()} </text>
+      <text flexShrink={0} bg={COLORS.mauve} fg={COLORS.crust}>{modeLabel()}</text>
+      <text id="status-path" flexGrow={1} flexShrink={1} minWidth={8} bg={COLORS.surface0} fg={COLORS.text} truncate onMouseDown={pathMouseDown}> {displayedPath()} </text>
+      <text flexShrink={0} bg={COLORS.green} fg={COLORS.crust}> {itemsLabel()} </text>
+      <text id="tasks-entry" flexShrink={0} bg={queuedActions() + queuedResources() !== 0 ? COLORS.yellow : COLORS.surface1} fg={COLORS.crust} onMouseDown={taskMouseDown}> Tasks {queuedActions() + queuedResources()}/{taskCount()} </text>
       <Show when={showDetail()}>
-        <text bg={COLORS.surface1} fg={COLORS.text}> {detail()} </text>
+        <text flexShrink={0} bg={COLORS.surface1} fg={COLORS.text}> {detail()} </text>
       </Show>
     </box>
   }
   return <box width="100%" height={1} flexDirection="row" backgroundColor={COLORS.crust}>
-    <text fg={COLORS.mauve} bg={COLORS.crust}></text>
-    <text bg={COLORS.mauve} fg={COLORS.crust}>{modeLabel()}</text>
-    <text fg={COLORS.mauve} bg={COLORS.surface0}></text>
-    <text id="status-path" flexGrow={1} bg={COLORS.surface0} fg={COLORS.text} truncate onMouseDown={pathMouseDown}> {displayedPath()} </text>
-    <text fg={COLORS.surface0} bg={COLORS.green}></text>
-    <text bg={COLORS.green} fg={COLORS.crust}> {itemsLabel()} </text>
-    <text id="tasks-entry" fg={COLORS.crust} bg={queuedActions() !== 0 ? COLORS.yellow : COLORS.surface1} onMouseDown={taskMouseDown}> Tasks {queuedActions()}/{taskCount()} </text>
+    <text flexShrink={0} fg={COLORS.mauve} bg={COLORS.crust}></text>
+    <text flexShrink={0} bg={COLORS.mauve} fg={COLORS.crust}>{modeLabel()}</text>
+    <text flexShrink={0} fg={COLORS.mauve} bg={COLORS.surface0}></text>
+    <text id="status-path" flexGrow={1} flexShrink={1} minWidth={8} bg={COLORS.surface0} fg={COLORS.text} truncate onMouseDown={pathMouseDown}> {displayedPath()} </text>
+    <text flexShrink={0} fg={COLORS.surface0} bg={COLORS.green}></text>
+    <text flexShrink={0} bg={COLORS.green} fg={COLORS.crust}> {itemsLabel()} </text>
+    <text id="tasks-entry" flexShrink={0} fg={COLORS.crust} bg={queuedActions() !== 0 ? COLORS.yellow : COLORS.surface1} onMouseDown={taskMouseDown}> Tasks {queuedActions()}/{taskCount()} </text>
     <Show when={showDetail()}>
-      <text fg={COLORS.green} bg={COLORS.surface1}></text>
-      <text bg={COLORS.surface1} fg={COLORS.text}> {detail()} </text>
-      <text fg={COLORS.surface1} bg={COLORS.crust}></text>
+      <text flexShrink={0} fg={COLORS.green} bg={COLORS.surface1}></text>
+      <text flexShrink={0} bg={COLORS.surface1} fg={COLORS.text}> {detail()} </text>
+      <text flexShrink={0} fg={COLORS.surface1} bg={COLORS.crust}></text>
     </Show>
-    <Show when={props.compact && !showDetail()}><text fg={COLORS.green} bg={COLORS.crust}></text></Show>
+    <Show when={props.compact && !showDetail()}><text flexShrink={0} fg={COLORS.green} bg={COLORS.crust}></text></Show>
   </box>
 }
 

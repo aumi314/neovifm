@@ -1,6 +1,6 @@
 # NeoVifm 当前状态
 
-最后核对：2026-12-16
+最后核对：2026-12-22
 
 ## 阶段
 
@@ -12,13 +12,15 @@ NeoVifm 当前处于 **Workbench Alpha 0 (unreleased)**。
 
 ## 主线与验证状态
 
-主线仓库是 `aumi314/neovifm`，`master` 是唯一日常集成分支。2026-10-30 起，Windows actions、Windows opener、跨平台 watcher、portable preview、rename 和 multi-select 六层工作已通过 [PR #7](https://github.com/aumi314/neovifm/pull/7) 合入该 `master`（`4b2cc1314061`），不再以堆叠分支作为交付形态。
+主线仓库是 `aumi314/neovifm`，`master` 是唯一日常集成分支。
+
+- 2026-10-30：Windows actions、Windows opener、跨平台 watcher、portable preview、rename 和 multi-select 六层工作通过 [PR #7](https://github.com/aumi314/neovifm/pull/7) 合入 `master`（`4b2cc1314061`）。
+- 2026-12-16：通过 [PR #8](https://github.com/aumi314/neovifm/pull/8) 将官方 Vifm 上游同步至 `f9eea0038` 并修复 4 项 TUI 间接依赖审计告警；随后通过 [PR #9](https://github.com/aumi314/neovifm/pull/9)–[PR #12](https://github.com/aumi314/neovifm/pull/12) 合入隐藏文件切换、每 tab 目录历史、回主目录、`:` 命令行模式、`F1`/`:help` 帮助面板、每 tab 文件名过滤和 26 槽命名目录书签（合并至 `3ebd3fd0d`）。
+- 2026-12-22：修复状态栏超长路径在 macOS 窄/中屏挤截断过滤标记和错误提示的问题，并对齐 `README.md`、`docs/NEOVIFM_HANDOFF.md` 与本文件。
 
 `Rex-Diego/neovifm` 保留为评审与回馈通道：导师已于 2026-08-27 合并 Linux actions（PR #3，`5db377e4e`），Windows actions [PR #4](https://github.com/Rex-Diego/neovifm/pull/4) 自 2026-10-16 起等待评审，不再阻塞主线推进。
 
-合入前的同一个树已有远端证据：`6c0d47416` 的 [CI](https://github.com/aumi314/neovifm/actions/runs/38840152651) 与 [Preview](https://github.com/aumi314/neovifm/actions/runs/38840152609) 全绿，Windows 包 merge source `f3f85f7461a5` 在源码目录外通过 checksums、CLI、11 个原生集成用例和真实终端 F10 退出；文档收尾提交 `b2a95ddb3` 的 [CI](https://github.com/aumi314/neovifm/actions/runs/38841150927) 与 [Preview](https://github.com/aumi314/neovifm/actions/runs/38841150720) 同样全绿。整合 PR 与合并后 `master` 的记录见 [`.planning/neovifm-alpha0-own-mainline/progress.md`](../.planning/neovifm-alpha0-own-mainline/progress.md)。
-
-整合前全部 refs 已 bundle 备份到 `~/myproject/02_Projects/neovifm-project-review/2026-10-30/neovifm-before-own-mainline.bundle`，旧六层分支与 `refs/codex-backups/` 保留未删。预览 artifact 只保留 14 天，旧 artifact 不保证仍可下载。CI 与 Preview 通过是自动化证据，不等于人工试用体验，也不等于 release。
+历史阶段归档与 2026-10-30 主线切换前的 bundle 备份记录保留在 [`.planning/neovifm-alpha0-own-mainline/progress.md`](../.planning/neovifm-alpha0-own-mainline/progress.md)。预览 artifact 只保留 14 天，CI 与 Preview 通过是自动化证据，不等于人工试用体验，也不等于正式 release。
 
 ## 架构边界
 
@@ -161,6 +163,7 @@ bun test ./integration/windows-actions.test.ts
 bun test ./integration/windows-opener.test.ts
 bun test ./integration/cross-platform-watcher.test.ts
 bun test ./integration/rename-session.test.tsx ./integration/visual-session.test.tsx
+bun test ./integration/navigation-session.test.tsx ./integration/cmdline-session.test.tsx ./integration/filter-marks-session.test.tsx
 ```
 
 三平台最终门槛见 `.github/workflows/ci.yml` 的 `CI / gate`，四平台便携包门槛见 `.github/workflows/preview.yml` 的 `Preview / gate`。各阶段历史 run、测试数量和限制保留在各自 `.planning/`；本轮证据见上述当前整合计划。远端门槛通过不代表已做本机图形终端人工体验或已合并。
