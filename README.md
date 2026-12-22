@@ -8,10 +8,10 @@ NeoVifm 是一款正在建设中的终端文件工作台，以 Vifm 的 Vim 语�
 
 NeoVifm 的主线入口是 OpenTUI，当前阶段是 **Workbench Alpha 0 (unreleased)**。四个平台已有 CI 生成的便携预览包，但没有正式 release、安装器或稳定兼容承诺。这里的 Hybrid 是“Vifm C core 负责文件系统、操作和兼容语义，OpenTUI 负责渲染与交互”的架构边界，不再是只读 M0 的阶段名称；经典 `vifm` 继续作为兼容入口。
 
-- 当前代码基线：Vifm 0.15 开发版。
+- 当前代码基线：Vifm 0.15 开发版（已同步官方上游至 `f9eea0038`）。
 - 经典二进制、配置目录和 Lua API 仍使用 `vifm`，用于保持兼容。
 - `neovifm-core-probe` 发布无用户配置污染的目录快照；`neovifm-core-session` 为 OpenTUI 提供版本化 JSONL 会话协议。
-- `clients/tui` 已接入双 pane、pane tab、Vifm 风格键位基础、搜索、排序、任务中心、资源任务和 F3/Space 文本与媒体预览。
+- `clients/tui` 已接入双 pane、pane tab、Vifm 风格导航（含 `za`/`zm`/`zo` 隐藏文件切换、`Ctrl+O`/`H`/`L` 目录历史、`~` 回主目录）、搜索、每 tab 文件名过滤（`=`/`:filter`/`zf`）、26 槽命名目录书签（`m<a-z>`/`'<a-z>`）、`:` 有界命令行模式、`F1`/`:help` 帮助面板、排序、任务中心、资源任务和 F3/Space 文本与媒体预览。
 - 主线还包含 visual-line 多选、`Ctrl+A`/`Esc` 全选清选、有限 yank/put 与 `cw`/`cW` 逐项改名；主线仓库、评审分支与验证状态见 [CURRENT_STATE](docs/CURRENT_STATE.md#主线与验证状态)。
 - 当前仍未完成：完整 Vifm filetype/fileviewer/running 语义、真实 ZIP/SSH 挂载 E2E、图形图片/PDF/视频/音频渲染和完整低色彩/终端尺寸验收。
 - `file-actions-v1` 当前在 macOS、Linux 和 Windows 10+ 提供；三平台 session 都会自动刷新活动 tab 的目录和当前预览，不需要手动按 `Ctrl-L`。macOS 使用 kqueue，Linux 复用 Vifm 的 filesystem watcher，Windows 使用 Unicode directory handle。Windows 文件操作使用 Win32 handle identity、no-overwrite/no-follow、同卷 move 和 Recycle Bin delete；默认文件关联通过内部 `neovifm-win-open.exe` 和 Unicode `ShellExecuteExW` 打开。
@@ -148,13 +148,13 @@ rm -f "$(brew --prefix)/bin/archivemount"
 
 NeoVifm core 沿用 Vifm 的 Autotools 构建。通用 C 依赖和平台说明见 [INSTALL](INSTALL)。
 
-构建 core probe：
+构建 core 二进制：
 
 ```bash
 scripts/fix-timestamps
 CFLAGS='-Wno-error=gnu-folding-constant' \
   ./configure --enable-developer --without-glib
-make -C src neovifm-core-probe
+make -C src neovifm-core-probe neovifm-core-session
 ```
 
 启动新 TUI：
@@ -165,7 +165,7 @@ bun install --frozen-lockfile
 bun run dev ../.. /tmp
 ```
 
-前两个路径参数分别是左、右 pane；省略右路径时会复制左路径。`q` 或 `Ctrl-C` 退出，`Tab` 切换当前 pane。源码开发和便携包都优先读取 `NEOVIFM_CORE_SESSION`，并兼容旧的 `NEOVIFM_CORE_PROBE`；正常使用便携包不需要设置它们。
+前两个路径参数分别是左、右 pane；省略右路径时会复制左路径。`F10`、`ZQ`、`ZZ`、`:q` 或 `Ctrl-C` 退出，`F1` 或 `:help` 打开内置快捷键帮助，`Tab` 切换当前 pane。源码开发和便携包都优先读取 `NEOVIFM_CORE_SESSION`，并兼容旧的 `NEOVIFM_CORE_PROBE`；正常使用便携包不需要设置它们。
 
 不传路径启动时，OpenTUI 会在正常退出后恢复上次现场：包括左右 pane 路径、每个 pane 的 tab 顺序与活动 tab、活动 pane 和各目录中的光标目标。在 POSIX 环境，状态默认保存到 `$XDG_STATE_HOME/neovifm/session.json`，未设置时使用 `~/.local/state/neovifm/session.json`。Windows 默认使用 `%LOCALAPPDATA%\neovifm\session.json`，缺失时回退到 `%USERPROFILE%\AppData\Local\neovifm\session.json`。所有平台都可用 `NEOVIFM_SESSION_STATE` 覆盖；Windows 中文用户名和目录、已有状态替换及跨进程恢复已经过真实 core/TUI integration 验证。已挂载的 ZIP/SSH 资源不会被伪造为普通本地目录恢复。
 
@@ -194,8 +194,9 @@ Windows 构建会同时生成内部 `neovifm-win-open.exe`。它必须与 `neovi
 
 ## 上游同步
 
-- `origin`：NeoVifm fork。
-- `upstream`：只读的 [vifm/vifm](https://github.com/vifm/vifm)。
+- `fork`：`aumi314/neovifm`，日常开发与集成主线。
+- `origin`：`Rex-Diego/neovifm`，评审与回馈通道。
+- `upstream`：只读的 [vifm/vifm](https://github.com/vifm/vifm)（push URL 禁用）。
 - Vifm 的缺陷和 NeoVifm 的缺陷必须分别提交到对应项目；不要把 NeoVifm 功能请求提交给 Vifm 上游。
 
 ## 许可证与来源

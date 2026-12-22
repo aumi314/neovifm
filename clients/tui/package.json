@@ -26,6 +26,7 @@
     "cross-spawn": "7.1.2",
     "glob": "15.0.5",
     "minimatch": "11.0.13",
+    "parse5": "8.1.1",
     "semver": "6.3.2",
     "seroval": "1.6.11"
   }
